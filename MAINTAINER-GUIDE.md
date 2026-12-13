@@ -5,6 +5,9 @@
 > 维护前先读本文件，再读上游 `README.md` / `AGENTS.md`；冲突时以本文件中的本地约束为准。
 > 整套系统（启动器+自动更新+压缩后端）的全景、机器状态导出与组合快照见
 > umbrella 仓库 `%DSH_WORKSPACE%\其他\dsh-suite`（docs/ARCHITECTURE.md）。
+> 仓库物理位置正在合并到 `%DSH_WORKSPACE%\dsh\`；本目录在迁移完成后变为
+> junction（所有旧路径继续有效）。迁移由更新器在 launcher.cjs 未运行时自动
+> 完成（relocate.pending 标志），详见 dsh-suite/scripts/relocate-launcher.ps1。
 
 - 最后验证：2026-12-14
 - 已知可用 DSH：`0.3.0-rc.1`

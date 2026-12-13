@@ -205,6 +205,18 @@ if (-not $mutexOwned) {
 
 $exitCode = 0
 try {
+    # One-time launcher relocation (consolidated D: layout). The flag is
+    # created by the suite migration; the relocate script guards itself
+    # (skips while launcher.cjs is alive) and removes the flag on success.
+    $relocFlag = Join-Path $PSScriptRoot 'relocate.pending'
+    if (Test-Path -LiteralPath $relocFlag) {
+        $relocScript = '%DSH_WORKSPACE%\dsh\dsh-suite\scripts\relocate-launcher.ps1'
+        if (Test-Path -LiteralPath $relocScript) {
+            $relocOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $relocScript -WaitSeconds 15 -FlagFile $relocFlag 2>&1
+            foreach ($line in @($relocOut)) { if ("$line".Trim()) { Write-Log "relocation: $line" } }
+        }
+    }
+
     $npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
     if (-not $npm) {
         $npm = Get-Command npm -ErrorAction SilentlyContinue
