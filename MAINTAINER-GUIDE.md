@@ -1,0 +1,401 @@
+# DSH Win Quick Launcher — 兼容性维护指南
+
+> 面向后续接手的人工开发者与大模型 Agent。
+> 本文件描述的是**本机已经打过补丁的实际启动器**，不是上游 GitHub 仓库的原始说明。
+> 维护前先读本文件，再读上游 `README.md` / `AGENTS.md`；冲突时以本文件中的本地约束为准。
+
+- 最后验证：2026-12-13
+- 已知可用 DSH：`0.3.0-alpha.1`
+- 已知可用 Node.js：`24.22.3`
+- 固定端口：`3081`
+- 更新通道：`next`
+- 浏览器：Microsoft Edge（`--app` 模式）
+
+---
+
+## 1. 这套启动器是什么
+
+它不是 DSH 插件，不通过 `dsh plugin add` 安装，也不修改 DSH 源码。
+
+它的链路是：
+
+```text
+桌面 DSH Web.lnk
+  -> wscript.exe start-web.vbs          （隐藏宿主，不出现黑框）
+  -> node launcher.cjs                  （拉起服务、捕获 token URL、监视浏览器）
+  -> cmd /c dsh web --no-open --port 3081
+  -> Edge --app=<带 token 的 URL>        （无地址栏的独立窗口）
+```
+
+关闭 Edge 应用窗口后，`launcher.cjs` 会结束 DSH 服务进程树，并在后台触发一次更新检查。
+
+自动更新链路：
+
+```text
+任务计划 DSH Harness Auto Update（登录后 1 分钟 + 每天 10:00）
+  -> wscript.exe update-dsh.vbs
+  -> update-dsh.ps1 -Channel next
+  -> npm install -g @deepseek-ai/dsh@next
+  -> patch-dsh-ui.ps1                  （重新应用窄屏侧边栏补丁）
+```
+
+另外，启动器窗口关闭后也会触发一次同样的检查。
+
+---
+
+## 2. 文件地图
+
+安装目录：
+
+```text
+%LOCALAPPDATA%\DSH Win Quick Launcher\
+```
+
+| 文件 | 作用 | 修改风险 |
+|---|---|---|
+| `launcher.cjs` | 核心启动器：拉起服务、解析 token URL、开 Edge、关窗停服、关窗后触发更新 | 高 |
+| `start-web.vbs` | 无窗口入口，桌面快捷方式指向它 | 高 |
+| `launcher.config.json` | 模式、启动参数、固定端口 | 高 |
+| `update-dsh.ps1` | npm 版本检查/安装、运行中保护、更新后重打补丁 | 高 |
+| `update-dsh.vbs` | 计划任务的隐藏入口，指定 `-Channel` | 中 |
+| `patch-dsh-ui.ps1` | 只改布局客户端默认值的幂等补丁 | 高 |
+| `MAINTAINER-GUIDE.md` | 本文件 | 低 |
+| `verify-launcher.ps1` | 只读兼容性自检 | 低 |
+
+运行期文件：
+
+| 路径 | 内容 |
+|---|---|
+| `%TEMP%\dsh-web-launcher.log` | 启动器生命周期日志（UTC 时间） |
+| `%LOCALAPPDATA%\DSH Win Quick Launcher\update.log` | 更新检查/安装日志（本地时间） |
+| `%LOCALAPPDATA%\DSH Win Quick Launcher\ui-patch.log` | UI 补丁日志 |
+| `%TEMP%\dsh-web-browser-profile` | Edge 专用配置目录，保存 localStorage |
+| `%USERPROFILE%\.dsh` | DSH_HOME：配置、凭据、会话、profile |
+
+DSH 客户端补丁目标：
+
+```text
+%APPDATA%\npm\node_modules\@deepseek-ai\dsh\node_modules\
+  @deepseek-ai\dsh-client-ui-layout\lib\client.js
+```
+
+不要用固定用户名写死这个路径；运行时用 `npm root -g` 解析。
+
+---
+
+## 3. 必须保持的不变量
+
+这些约束是踩过坑之后总结出来的。后续修改如果破坏其中任何一条，视为回归。
+
+1. **全程无控制台窗口**
+   - 桌面入口必须是 `wscript.exe` 隐藏启动。
+   - 子进程必须 `windowsHide: true` / `CreateNoWindow` 等价方式。
+   - 不要把入口改成 `.cmd`、`.bat` 或普通 `powershell.exe` 调用。
+
+2. **Token 不落日志**
+   - `launcher.cjs` 必须通过 `redactUrl()` 写日志。
+   - 日志里出现 `?token=***` 是正常；出现完整 token 是安全问题。
+
+3. **固定端口，不能用 `--port 0`**
+   - localStorage 按 `协议 + 主机 + 端口` 隔离。
+   - 随机端口会让侧边栏展开状态、主题、布局偏好每次重置。
+   - 当前固定 `3081`；如需改端口，同步更新本指南、`verify-launcher.ps1` 和启动参数。
+
+4. **DSH 运行期间不替换 npm 包**
+   - `update-dsh.ps1` 必须检测 `node.exe` 命令行里的 `@deepseek-ai/dsh/lib/bin.js`。
+   - 检测到运行中实例就退出并写 `deferred`，不能强行安装。
+
+5. **不修改工作区客户端**
+   - 只允许补丁 `dsh-client-ui-layout` 的 `narrowExpanded` 默认值。
+   - **不要**再给 `dsh-client-ui-workspace` 打“历史分组默认展开”补丁。
+   - 我们曾经改过 `deriveGroups`，但该函数的 `view` 参数只有 `{expandedGroups, ungroupedOrder}`，没有 `groupExpansion`；补丁会抛异常，导致“工作区/历史”整块不渲染。
+   - 当前工作区的历史分组由 DSH 自己的 `useEffect` 自动展开，不需要额外补丁。
+
+6. **补丁必须幂等、UTF-8 安全、失败即停**
+   - 客户端 bundle 含大量中日韩文字，Windows PowerShell 5.1 的 `Get-Content` 默认按 ANSI 解码会损坏文件。
+   - 必须用 `[IO.File]::ReadAllText($path, [Text.UTF8Encoding]::new($false))` 和 `WriteAllText(..., UTF8NoBOM)`。
+   - 只做精确字符串替换；找不到锚点就退出并写 WARN，不要猜测新代码。
+   - 写入后必须 `node --check`。
+
+7. **一个会话只能有一个写者**
+   - 两个 DSH 服务共用 `%USERPROFILE%\.dsh` 时，同一个会话会被文件/命名信号量锁住。
+   - 表现为 `session/writer-held`，UI 提示“当前会话已被占用”。
+   - 这不是启动器 bug，不要试图绕过锁。正确做法：只开一个实例，或在第二个窗口里新建会话。
+
+8. **窄屏侧边栏默认展开**
+   - DSH 在视口宽度 `< 1024px` 时默认把侧边栏折叠成 56px 图标栏。
+   - 当前补丁只把 `narrowExpanded` 初始值从 `false` 改成 `true`。
+   - 用户手动折叠后仍应保持折叠；不要改成强制展开。
+
+9. **启动窗口默认最大化**
+   - 聊天区左侧的“对话轮次导航轨”（每轮对话一个短横线，可点击跳转）由
+     `dsh-client-ui-chat` 的容器查询控制：
+     `@container (width <= 900px) { .eGxaPq_frame { display: none } }`
+   - 窗口较窄时聊天区宽度不足 900px，导航轨会被 DSH 主动隐藏；这不是启动器 bug。
+   - 启动器给 Edge 传 `--start-maximized`，让每次打开都有足够宽度显示导航轨。
+   - 如果以后去掉最大化，必须保证聊天区宽度 > 900px，否则导航轨会再次消失。
+
+---
+
+## 4. 新版本可能打破的兼容面
+
+按风险从高到低排列：
+
+| 兼容面 | 检查点 | 破坏后的症状 |
+|---|---|---|
+| CLI 入口/参数 | `dsh web --help` 是否仍支持 `--no-open`、`--port` | 服务不启动，日志 `server exited` |
+| 启动 URL 格式 | stdout 是否仍匹配 `dsh web:\s*(https?://\S+)` | 一直等到超时，没有窗口 |
+| Token/认证流程 | 带 `?token=` 的 URL 是否仍自动换 cookie | 打开后停在 authentication required |
+| 固定端口 | 3081 是否被占用；DSH 是否仍接受具体端口 | `EADDRINUSE` / 启动失败 |
+| 布局客户端 | `dsh-client-ui-layout` 的 `narrowExpanded` 锚点是否还在 | 又变成图标栏 |
+| 工作区客户端 | 是否被再次打补丁；渲染是否报错 | 有侧边栏但没有“工作区/历史” |
+| 对话轮次导航轨 | 聊天区容器宽度是否 > 900px；`--start-maximized` 是否仍生效 | 导航轨（对话跳转短横线）消失 |
+| Node engines | `npm view @deepseek-ai/dsh@<channel> engines.node` | npm `EBADENGINE` 或运行时崩溃 |
+| npm dist-tags | `latest` / `next` / `alpha` 指向是否符合预期 | 更新到错误通道 |
+| 包内路径 | 客户端 bundle 是否仍在 `lib/client.js` | 补丁找不到文件 |
+| Edge app 模式 | `--app`、`--user-data-dir`、`--disable-background-mode`、`--start-maximized` 是否仍生效 | 出现地址栏 / 关窗不退 / 关窗即退 / 未最大化 |
+| Windows 进程树 | `taskkill /T /F` 是否仍能清理 cmd+node | 关窗后端口仍被占用 |
+| DSH_HOME/profile | profile 结构、凭据位置是否变化 | 启动后无模型/无历史 |
+| 浏览器 localStorage | 固定 origin 是否变化 | UI 偏好重置 |
+
+---
+
+## 5. 升级/适配标准流程
+
+### 5.1 升级前
+
+1. 记录当前版本：
+
+```powershell
+node -v
+dsh --version
+npm view @deepseek-ai/dsh@next version
+npm view @deepseek-ai/dsh@next engines.node
+```
+
+2. 确认 Node 满足目标通道的 engines。当前 next/alpha 要求 `^24.22.3 || >=26.13.1`。
+   `verify-launcher.ps1` 目前把 next/alpha 的最低 Node 写死为 `24.22.3`；如果 npm engines 变化，同步更新自检脚本。
+3. 关闭所有 DSH 窗口，确认没有残留服务：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -match '@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js' } |
+  Select-Object ProcessId, CommandLine
+```
+
+4. 备份要改的客户端文件（至少 `dsh-client-ui-layout/lib/client.js`）。
+
+### 5.2 安装新版本
+
+```powershell
+npm install -g @deepseek-ai/dsh@next --no-fund --no-audit
+```
+
+不要使用 `npx` 临时版本替代全局安装；启动器按 PATH 中的 `dsh` 解析。
+
+### 5.3 重打补丁
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\patch-dsh-ui.ps1"
+```
+
+退出码：
+
+- `0`：已应用或已存在
+- `1`：脚本/环境错误
+- `2`：锚点不存在（上游 bundle 变了，需要人工适配）
+
+如果返回 `2`，不要强行用正则猜；先读新版 bundle 的布局默认值，再更新补丁和本指南。
+
+### 5.4 启动验证
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\verify-launcher.ps1"
+```
+
+然后双击桌面 **DSH Web**，完成第 7 节冒烟测试。
+
+### 5.5 记录结果
+
+更新本文件顶部的“最后验证 / 已知可用版本”，并在第 10 节变更记录里追加一行。
+
+---
+
+## 6. UI 补丁策略
+
+### 6.1 当前唯一允许的补丁
+
+`dsh-client-ui-layout/lib/client.js`：
+
+```text
+旧: viewportWidth:window.innerWidth,narrowExpanded:false,rightbar:null
+新: viewportWidth:window.innerWidth,narrowExpanded:true,rightbar:null
+```
+
+只改 createLayoutStore 的初始值，不改 `setViewportWidth`、`toggleSidebar` 或任何交互逻辑。
+
+### 6.2 绝对不要做的补丁
+
+- 不要改 `dsh-client-ui-workspace` 的 `deriveGroups`。
+- 不要用 `view.groupExpansion[...]` 访问 `deriveGroups` 的 `view`。
+- 不要用大范围正则替换压缩 bundle。
+- 不要在 DSH 运行时写入 bundle。
+- 不要把 `groupExpansion` 的默认值改成“全部展开”；当前工作区由 DSH 自己展开，其他工作区应保持折叠。
+
+### 6.3 补丁失败时
+
+1. 从 npm tarball 恢复原文件：
+
+```powershell
+$ver = (npm view @deepseek-ai/dsh-client-ui-layout version).Trim()
+$url = (npm view "@deepseek-ai/dsh-client-ui-layout@$ver" dist.tarball).Trim()
+# 下载、解包，复制 package/lib/client.js 回原路径
+```
+
+2. `node --check` 原文件。
+3. 对比新版默认值，重新设计最小锚点。
+4. 更新 `patch-dsh-ui.ps1` 和本指南。
+5. 不要留下半损坏的 bundle。
+
+---
+
+## 7. 冒烟测试清单
+
+每次 DSH 升级或启动器改动后，至少完成：
+
+- [ ] 没有 DSH 运行时，双击桌面图标，约 5 秒内出现 Edge 应用窗口。
+- [ ] 窗口默认最大化，且没有地址栏。
+- [ ] 聊天区左侧出现“对话轮次导航轨”（每轮一个短横线，可点击跳转）。
+- [ ] 窗口没有地址栏，标题是 DSH 会话/产品名。
+- [ ] 不再出现 authentication required 页面。
+- [ ] 侧边栏是完整宽度，不是 56px 图标栏。
+- [ ] 当前工作区的历史对话可见，不需要点展开。
+- [ ] 其他工作区仍折叠，点击可展开。
+- [ ] 在窗口里新建会话并发送一条消息，能正常返回。
+- [ ] 关闭窗口后 Edge、node、cmd、launcher 全部退出，3081 端口释放。
+- [ ] 再次打开，仍直接进入已认证状态，侧边栏状态保持。
+- [ ] `%TEMP%\dsh-web-launcher.log` 中没有完整 token。
+- [ ] 两个 DSH 同时运行时，第二个实例打开同一会话会提示“会话被占用”，这是预期行为。
+
+补充检查：
+
+- [ ] `update-dsh.ps1 -CheckOnly -Channel next` 能正确报版本。
+- [ ] DSH 运行时触发更新，日志写 `deferred`，不替换文件。
+- [ ] 关闭窗口后，日志出现 `update check spawned after close`。
+- [ ] 更新成功后，`ui-patch.log` 出现 `applied` 或 `already`。
+
+---
+
+## 8. 故障排查表
+
+| 症状 | 优先检查 | 常见原因/处理 |
+|---|---|---|
+| 双击无反应 | `%TEMP%\dsh-web-launcher.log` | `dsh` 不在 PATH、Node 版本不满足、端口被占 |
+| 有窗口但认证页 | 启动日志 `got url` | URL 正则失效、token 被剥离、DSH 认证流程变化 |
+| 又变成图标栏 | `ui-patch.log`、窗口宽度 | 补丁未应用；宽度 <1024 且 `narrowExpanded=false` |
+| 对话轮次导航轨不显示 | 窗口是否最大化、聊天区宽度 | 聊天区容器宽度 ≤900px；DSH 的 `@container` 会隐藏它 |
+| 侧边栏有图标但没有工作区 | 浏览器控制台 / workspace bundle | 又打了 workspace 补丁，`deriveGroups` 抛异常 |
+| 历史对话不显示 | 是否有当前会话 | 当前工作区未展开；空白落地页没有当前会话时不会自动展开 |
+| 发送消息提示会话被占用 | 运行中的 DSH 实例 | 两个进程共享 DSH_HOME；关掉一个或新建会话 |
+| 关窗后端口不释放 | 进程树、`taskkill` | Edge 进程模型变化；启动器未收到 `exit` |
+| 更新一直 deferred | `update.log` 中的 PID | 有 DSH 在运行；关闭窗口后再等下一次检查 |
+| 更新报 `EBADENGINE` | `node -v`、npm engines | Node 低于目标通道要求 |
+| 更新后侧边栏回退 | `ui-patch.log` | 补丁锚点变化；按第 6.3 节适配 |
+| 黑框一闪 | 入口/子进程 | 入口不是 wscript 或子进程未隐藏 |
+
+---
+
+## 9. Agent 交接协议
+
+后续大模型接手时，按这个顺序工作：
+
+1. **先读**：本文件 → `README.md` → `AGENTS.md`。
+2. **先查**：`node -v`、`dsh --version`、目标通道版本、`engines.node`、运行中实例、端口占用。
+3. **先跑**：`verify-launcher.ps1`，不要凭印象判断。
+4. **最小改动**：一次只改一个兼容面；不要重写启动器。
+5. **保护现状**：
+   - 改 bundle 前备份；
+   - 读写必须 UTF-8；
+   - 改完 `node --check`；
+   - DSH 运行时绝不安装/替换包。
+6. **验证**：跑完第 7 节冒烟测试；记录版本矩阵。
+7. **报告**：说明改了什么、为什么、验证结果、如何回滚。
+8. **不要**：
+   - 不要为了“让历史显示”去改 workspace 客户端；
+   - 不要恢复 `--port 0`；
+   - 不要把 token 写进日志；
+   - 不要在未验证时自动更新 next；
+   - 不要删除用户的 profile、会话或凭据。
+
+---
+
+## 10. 版本矩阵与变更记录
+
+| 日期 | DSH | Node | 启动器变更 | 结果 |
+|---|---|---|---|---|
+| 2026-11-14 | 0.2.1-rc.5 | 24.18.1 | 初始安装，固定 3081，token 日志脱敏 | 通过 |
+| 2026-11-20 | 0.2.2-rc.5 | 24.18.1 | 自动更新到 latest | 通过 |
+| 2026-11-22 | 0.2.2-rc.5 | 24.18.1 | 窄屏侧边栏默认展开补丁 | 通过 |
+| 2026-11-23 | 0.2.3-alpha.2 | 24.22.3 | 切 alpha；Node 升级；关窗后更新；撤销错误的 workspace 补丁 | 通过 |
+| 2026-11-23 | 0.2.3-alpha.2 | 24.22.3 | Edge 启动参数加 `--start-maximized`，保证对话轮次导航轨可见 | 通过 |
+| 2026-12-13 | 0.3.0-alpha.1 | 24.22.3 | 切 next 通道（目标 0.3.0-rc.1）；UI 补丁锚点适配 0.3.0 的 `rightbar:widths.rightbar`；自检锚点同步 | 通过 |
+
+追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
+
+---
+
+## 11. 回滚
+
+回退 DSH 到稳定通道：
+
+```powershell
+npm install -g @deepseek-ai/dsh@latest --no-fund --no-audit
+```
+
+把 `update-dsh.vbs` 的 `-Channel next` 改回 `-Channel alpha`（或 `latest`）。
+
+回退单个客户端 bundle：
+
+1. 从 npm tarball 取对应版本的原文件；
+2. 覆盖 `lib/client.js`；
+3. `node --check`；
+4. 重启 DSH 窗口。
+
+回退启动器本身：
+
+- 删除/恢复 `launcher.cjs`、`update-dsh.ps1`、`patch-dsh-ui.ps1` 的备份；
+- 不要删除 `launcher.config.json` 中的固定端口配置，除非同时确认 localStorage 影响。
+
+---
+
+## 12. 常用命令
+
+```powershell
+# 版本
+node -v
+dsh --version
+npm view @deepseek-ai/dsh dist-tags --json
+
+# next/alpha 要求
+npm view @deepseek-ai/dsh@next engines.node
+
+# 运行中的 DSH
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+  Where-Object { $_.CommandLine -match '@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js' } |
+  Select-Object ProcessId, CreationDate, CommandLine
+
+# 端口
+Get-NetTCPConnection -LocalPort 3081 -State Listen
+
+# 自检
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\verify-launcher.ps1"
+
+# 只检查 next
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel next
+
+# 手动更新 next（必须先关闭所有 DSH）
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -Channel next
+
+# 计划任务
+schtasks /Query /TN "DSH Harness Auto Update" /V /FO LIST
+```
