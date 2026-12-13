@@ -262,6 +262,60 @@ if (-not $workspacePath -or -not (Test-Path -LiteralPath $workspacePath)) {
     }
 }
 
+# 8b. compaction preset patch (external link plugin, synced by update-dsh.ps1)
+$compDir = '%DSH_FINANCE%\dsh-compaction-custom'
+$compBuilder = Join-Path $compDir 'build-preset-patch.mjs'
+$compPatch = Join-Path $compDir 'cordis.patch.yml'
+if (-not (Test-Path -LiteralPath $compBuilder)) {
+    Add-Result 'compaction preset plugin' 'INFO' 'not installed; update sync hook will skip'
+} else {
+    $installedVersion = $null
+    if ($npmRoot) {
+        $dshPkg = Join-Path $npmRoot '@deepseek-ai\dsh\package.json'
+        if (Test-Path -LiteralPath $dshPkg) {
+            $installedVersion = (Get-Content -Raw -LiteralPath $dshPkg | ConvertFrom-Json).version
+        }
+    }
+    if (-not (Test-Path -LiteralPath $compPatch)) {
+        Add-Result 'compaction preset patch' 'FAIL' 'cordis.patch.yml missing; run node build-preset-patch.mjs'
+    } else {
+        $compHead = Get-Content -LiteralPath $compPatch -TotalCount 6
+        $stampMatch = $compHead | Select-String -Pattern '^# Source DSH version:\s*(\S+)' | Select-Object -First 1
+        $stamp = if ($stampMatch) { $stampMatch.Matches[0].Groups[1].Value } else { $null }
+        if ($stamp -and $installedVersion -and $stamp -eq $installedVersion) {
+            Add-Result 'compaction patch freshness' 'PASS' "generated for $stamp"
+        } else {
+            Add-Result 'compaction patch freshness' 'FAIL' "stamp=$stamp installed=$installedVersion; run node build-preset-patch.mjs"
+        }
+        $presetDir = $null
+        if ($npmRoot) {
+            $presetDir = Join-Path $npmRoot '@deepseek-ai\dsh\node_modules\@deepseek-ai\dsh-web-app\presets'
+        }
+        if ($presetDir -and (Test-Path -LiteralPath $presetDir)) {
+            $shipped = @(Get-ChildItem -LiteralPath $presetDir -Filter '*.patch.yml' |
+                ForEach-Object { 'preset-' + $_.BaseName.Replace('.patch', '') })
+            $patchText = Read-Utf8Text $compPatch
+            $missing = @($shipped | Where-Object { $patchText -notmatch "(?m)^- id: $([regex]::Escape($_))$" })
+            if ($missing.Count -eq 0) {
+                Add-Result 'compaction preset coverage' 'PASS' "$($shipped.Count) presets overridden"
+            } else {
+                Add-Result 'compaction preset coverage' 'FAIL' ('missing: ' + ($missing -join ', '))
+            }
+        }
+        if (Get-Command node -ErrorAction SilentlyContinue) {
+            Push-Location $compDir
+            $null = node check-patch.mjs 2>&1
+            $checkCode = $LASTEXITCODE
+            Pop-Location
+            if ($checkCode -eq 0) {
+                Add-Result 'compaction patch structure' 'PASS' 'check-patch.mjs'
+            } else {
+                Add-Result 'compaction patch structure' 'FAIL' 'check-patch.mjs failed'
+            }
+        }
+    }
+}
+
 # 9. scheduled task
 $taskOutput = schtasks /Query /TN "DSH Harness Auto Update" 2>&1
 if ($LASTEXITCODE -eq 0) {

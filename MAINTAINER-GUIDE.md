@@ -4,8 +4,8 @@
 > 本文件描述的是**本机已经打过补丁的实际启动器**，不是上游 GitHub 仓库的原始说明。
 > 维护前先读本文件，再读上游 `README.md` / `AGENTS.md`；冲突时以本文件中的本地约束为准。
 
-- 最后验证：2026-12-13
-- 已知可用 DSH：`0.3.0-alpha.1`
+- 最后验证：2026-12-14
+- 已知可用 DSH：`0.3.0-rc.1`
 - 已知可用 Node.js：`24.22.3`
 - 固定端口：`3081`
 - 更新通道：`next`
@@ -37,6 +37,7 @@
   -> update-dsh.ps1 -Channel next
   -> npm install -g @deepseek-ai/dsh@next
   -> patch-dsh-ui.ps1                  （重新应用窄屏侧边栏补丁）
+  -> node build-preset-patch.mjs       （重建压缩后端的 preset 补丁，见 6.4）
 ```
 
 另外，启动器窗口关闭后也会触发一次同样的检查。
@@ -61,6 +62,12 @@
 | `patch-dsh-ui.ps1` | 只改布局客户端默认值的幂等补丁 | 高 |
 | `MAINTAINER-GUIDE.md` | 本文件 | 低 |
 | `verify-launcher.ps1` | 只读兼容性自检 | 低 |
+
+外部关联目录（不在安装目录内，但被更新器维护）：
+
+| 路径 | 作用 |
+|---|---|
+| `%DSH_FINANCE%\dsh-compaction-custom\` | link 安装的压缩后端插件；`cordis.patch.yml` 是生成件，DSH 升级后必须重建（见 6.4） |
 
 运行期文件：
 
@@ -228,11 +235,12 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launch
 `dsh-client-ui-layout/lib/client.js`：
 
 ```text
-旧: viewportWidth:window.innerWidth,narrowExpanded:false,rightbar:null
-新: viewportWidth:window.innerWidth,narrowExpanded:true,rightbar:null
+旧: viewportWidth:window.innerWidth,narrowExpanded:false,rightbar:widths.rightbar
+新: viewportWidth:window.innerWidth,narrowExpanded:true,rightbar:widths.rightbar
 ```
 
 只改 createLayoutStore 的初始值，不改 `setViewportWidth`、`toggleSidebar` 或任何交互逻辑。
+（0.3.0 起 `rightbar` 初始值由 `null` 变为 `widths.rightbar`；锚点已同步，`verify-launcher.ps1` 与本节必须保持一致。）
 
 ### 6.2 绝对不要做的补丁
 
@@ -256,6 +264,37 @@ $url = (npm view "@deepseek-ai/dsh-client-ui-layout@$ver" dist.tarball).Trim()
 3. 对比新版默认值，重新设计最小锚点。
 4. 更新 `patch-dsh-ui.ps1` 和本指南。
 5. 不要留下半损坏的 bundle。
+
+### 6.4 压缩后端 preset 补丁的同步
+
+`@local/dsh-compaction-custom`（link 安装）用生成的 `cordis.patch.yml` 覆写 5 个
+agent preset 的声明，把隔离域里的压缩后端换成自己。Loader 对 `config` 是整体
+替换，所以补丁里逐字复制了每个 preset 的完整插件列表——**DSH 一升级，上游
+preset 变了，这份复制就过期**。
+
+同步机制（已接入自动更新，无需人工记得重跑）：
+
+- 生成器 `build-preset-patch.mjs` 在产物头部写入 `# Source DSH version: <版本>`。
+- `update-dsh.ps1` 在两种时机调用它：
+  1. 每次成功更新 DSH 之后（强制重建）；
+  2. 每次“已是最新”检查时，若头部版本 ≠ 当前安装版本（覆盖绕过更新器的手动
+     `npm install`）。`-CheckOnly` 只报告不写盘。
+- 生成器自动发现安装目录里的全部 preset；已知的 5 个必须存在，新增 preset
+  若没有压缩行则跳过并打印说明。
+- 同步失败只记 WARN，不会让 DSH 更新本身失败；`verify-launcher.ps1` 的
+  `compaction patch freshness / coverage / structure` 三项会把它抓出来。
+- 补丁写在 link 目录里，不碰 DSH 安装；运行中的 DSH 不受影响，下次启动生效。
+
+手动重建与校验：
+
+```powershell
+cd %DSH_FINANCE%\dsh-compaction-custom
+node build-preset-patch.mjs
+node check-patch.mjs
+```
+
+若生成器报错（上游 preset 结构变化，例如压缩行自带了 config），不要手改生成
+物；先读新版 preset 原文，再改生成器逻辑，并更新本节。
 
 ---
 
@@ -283,6 +322,8 @@ $url = (npm view "@deepseek-ai/dsh-client-ui-layout@$ver" dist.tarball).Trim()
 - [ ] DSH 运行时触发更新，日志写 `deferred`，不替换文件。
 - [ ] 关闭窗口后，日志出现 `update check spawned after close`。
 - [ ] 更新成功后，`ui-patch.log` 出现 `applied` 或 `already`。
+- [ ] 更新成功后，`update.log` 出现 `compaction preset patch regenerated for <版本>`。
+- [ ] `verify-launcher.ps1` 的 compaction 三项全 PASS。
 
 ---
 
@@ -339,6 +380,7 @@ $url = (npm view "@deepseek-ai/dsh-client-ui-layout@$ver" dist.tarball).Trim()
 | 2026-11-23 | 0.2.3-alpha.2 | 24.22.3 | 切 alpha；Node 升级；关窗后更新；撤销错误的 workspace 补丁 | 通过 |
 | 2026-11-23 | 0.2.3-alpha.2 | 24.22.3 | Edge 启动参数加 `--start-maximized`，保证对话轮次导航轨可见 | 通过 |
 | 2026-12-13 | 0.3.0-alpha.1 | 24.22.3 | 切 next 通道（目标 0.3.0-rc.1）；UI 补丁锚点适配 0.3.0 的 `rightbar:widths.rightbar`；自检锚点同步 | 通过 |
+| 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 压缩后端 preset 补丁接入自动更新（版本戳 + 更新后/过期时自动重建）；自检新增 compaction 三项 | 通过 |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
@@ -353,6 +395,9 @@ npm install -g @deepseek-ai/dsh@latest --no-fund --no-audit
 ```
 
 把 `update-dsh.vbs` 的 `-Channel next` 改回 `-Channel alpha`（或 `latest`）。
+
+压缩后端插件：在 plugin_manager 里 disable/remove `@local/dsh-compaction-custom`
+即可整体回退到官方压缩；更新器的同步钩子发现插件目录不存在会自动跳过。
 
 回退单个客户端 bundle：
 
@@ -395,6 +440,11 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launch
 
 # 手动更新 next（必须先关闭所有 DSH）
 powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -Channel next
+
+# 压缩 preset 补丁：手动重建 / 校验
+cd %DSH_FINANCE%\dsh-compaction-custom
+node build-preset-patch.mjs
+node check-patch.mjs
 
 # 计划任务
 schtasks /Query /TN "DSH Harness Auto Update" /V /FO LIST

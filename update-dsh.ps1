@@ -12,6 +12,11 @@
   the package under a live Node process can break lazily loaded modules. The
   check is logged to update.log next to this script.
 
+  After a successful update (and on every up-to-date check) the script also
+  keeps the link-installed compaction plugin's generated preset patch in sync:
+  it re-runs build-preset-patch.mjs when the patch's recorded source DSH
+  version differs from the installed one. Sync failures are WARN, never fatal.
+
   Exit codes:
     0  already current, or updated successfully
     1  error (npm missing, network failure, install failure)
@@ -37,7 +42,11 @@ param(
 
     [switch]$CheckOnly,
 
-    [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'DSH Win Quick Launcher\update.log')
+    [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'DSH Win Quick Launcher\update.log'),
+
+    # Machine-specific: the link-installed compaction plugin whose generated
+    # cordis.patch.yml must be regenerated against each new DSH installation.
+    [string]$CompactionDir = '%DSH_FINANCE%\dsh-compaction-custom'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -110,6 +119,60 @@ function Compare-SemVer {
     return 0
 }
 
+# Regenerate the compaction preset patch when it was built against a different
+# DSH version. The patch copies the shipped preset plugin lists verbatim, so a
+# DSH upgrade invalidates it; the bundle is link-installed, therefore rewriting
+# cordis.patch.yml in place is enough — the next DSH start composes the new one.
+# Failures are logged as WARN and never fail the DSH update itself.
+function Sync-CompactionPreset {
+    param(
+        [string]$InstalledVersion,
+        [string]$DshRoot,
+        [switch]$Force,
+        [switch]$ReportOnly
+    )
+    $builder = Join-Path $CompactionDir 'build-preset-patch.mjs'
+    $patch = Join-Path $CompactionDir 'cordis.patch.yml'
+    if (-not (Test-Path -LiteralPath $builder)) {
+        Write-Log 'compaction preset sync skipped: plugin not installed'
+        return
+    }
+    $stamp = $null
+    if (Test-Path -LiteralPath $patch) {
+        $head = Get-Content -LiteralPath $patch -TotalCount 6
+        $m = $head | Select-String -Pattern '^# Source DSH version:\s*(\S+)' | Select-Object -First 1
+        if ($m) { $stamp = $m.Matches[0].Groups[1].Value }
+    }
+    if (($stamp -eq $InstalledVersion) -and -not $Force) {
+        Write-Log "compaction preset patch is current ($InstalledVersion)"
+        return
+    }
+    if ($ReportOnly) {
+        Write-Log "compaction preset patch stale (stamp=$stamp installed=$InstalledVersion); would regenerate" 'WARN'
+        return
+    }
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $node) {
+        Write-Log 'compaction preset sync failed: node not found on PATH' 'WARN'
+        return
+    }
+    $output = & $node.Source $builder $DshRoot 2>&1
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        $tail = (@($output | Select-Object -Last 4) -join ' | ').Trim()
+        Write-Log "compaction preset sync failed (exit $code): $tail" 'WARN'
+        return
+    }
+    $head = Get-Content -LiteralPath $patch -TotalCount 6
+    $m = $head | Select-String -Pattern '^# Source DSH version:\s*(\S+)' | Select-Object -First 1
+    $newStamp = if ($m) { $m.Matches[0].Groups[1].Value } else { $null }
+    if ($newStamp -eq $InstalledVersion) {
+        Write-Log "compaction preset patch regenerated for $InstalledVersion"
+    } else {
+        Write-Log "compaction preset sync ran but stamp mismatch (stamp=$newStamp installed=$InstalledVersion)" 'WARN'
+    }
+}
+
 $logDir = Split-Path -Parent $script:LogPath
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -177,6 +240,9 @@ try {
 
     if ((Compare-SemVer $current $latest) -ge 0) {
         Write-Log 'already up to date; nothing to do'
+        # Covers manual npm updates done outside this script: the installed
+        # version changed but no update hook ran. CheckOnly only reports.
+        Sync-CompactionPreset -InstalledVersion $current -DshRoot (Join-Path $npmRoot '@deepseek-ai\dsh') -ReportOnly:$CheckOnly
         exit 0
     }
 
@@ -222,6 +288,10 @@ try {
             Write-Log "ui patch failed (exit $patchCode): $patchTail" 'WARN'
         }
     }
+
+    # The compaction preset patch copies the shipped preset lists verbatim;
+    # rebuild it against the new installation before the next DSH start.
+    Sync-CompactionPreset -InstalledVersion $installed -DshRoot (Join-Path $npmRoot '@deepseek-ai\dsh') -Force
 
     exit 0
 } catch {
