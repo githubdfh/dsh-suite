@@ -316,6 +316,54 @@ if (-not (Test-Path -LiteralPath $compBuilder)) {
     }
 }
 
+# 8c. compatibility gate (pre-update plugin requirement check)
+$gateScript = Join-Path $dir 'compat-gate.ps1'
+$gateEvaluator = Join-Path $dir 'check-engines.mjs'
+$gatePolicy = Join-Path $dir 'compat-policy.json'
+$gateDecision = Join-Path $dir 'update-blocked.json'
+if (-not (Test-Path -LiteralPath $gateScript) -or -not (Test-Path -LiteralPath $gateEvaluator)) {
+    Add-Result 'compat gate files' 'FAIL' 'compat-gate.ps1 / check-engines.mjs missing'
+} else {
+    Add-Result 'compat gate files' 'PASS' 'gate + evaluator + policy present'
+    $policyOk = $false
+    if (Test-Path -LiteralPath $gatePolicy) {
+        try {
+            $gatePolicyObj = Get-Content -Raw -LiteralPath $gatePolicy -Encoding UTF8 | ConvertFrom-Json
+            $policyOk = $gatePolicyObj.default -in @('block', 'allow-disable', 'ignore')
+        } catch { $policyOk = $false }
+    }
+    if ($policyOk) {
+        Add-Result 'compat policy' 'PASS' "default=$($gatePolicyObj.default)"
+    } else {
+        Add-Result 'compat policy' 'FAIL' 'compat-policy.json missing or invalid'
+    }
+    if (-not $installedVersion -and $npmRoot) {
+        $dshPkg2 = Join-Path $npmRoot '@deepseek-ai\dsh\package.json'
+        if (Test-Path -LiteralPath $dshPkg2) {
+            $installedVersion = (Get-Content -Raw -LiteralPath $dshPkg2 | ConvertFrom-Json).version
+        }
+    }
+    if ($installedVersion) {
+        $gateOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $installedVersion -ReportOnly 2>&1
+        $gateCode = $LASTEXITCODE
+        if ($gateCode -eq 0) {
+            Add-Result 'compat gate dry-run' 'PASS' "current version $installedVersion keeps all block-policy plugins loadable"
+        } elseif ($gateCode -eq 4) {
+            Add-Result 'compat gate dry-run' 'WARN' "gate would block the CURRENT version; check policy/manifests"
+        } else {
+            Add-Result 'compat gate dry-run' 'FAIL' "gate error exit $gateCode`: $(@($gateOut) -join ' | ')"
+        }
+    }
+    if (Test-Path -LiteralPath $gateDecision) {
+        try {
+            $pending = Get-Content -Raw -LiteralPath $gateDecision -Encoding UTF8 | ConvertFrom-Json
+            Add-Result 'pending update decision' 'WARN' "update to $($pending.target) blocked since $($pending.blockedAt); awaiting daily assessment"
+        } catch {
+            Add-Result 'pending update decision' 'WARN' 'update-blocked.json present but unreadable'
+        }
+    }
+}
+
 # 9. scheduled task
 $taskOutput = schtasks /Query /TN "DSH Harness Auto Update" 2>&1
 if ($LASTEXITCODE -eq 0) {

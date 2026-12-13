@@ -35,6 +35,7 @@
 任务计划 DSH Harness Auto Update（登录后 1 分钟 + 每天 10:00）
   -> wscript.exe update-dsh.vbs
   -> update-dsh.ps1 -Channel next
+  -> compat-gate.ps1                   （兼容性闸门：目标版本会拒载哪个插件？见 6.5）
   -> npm install -g @deepseek-ai/dsh@next
   -> patch-dsh-ui.ps1                  （重新应用窄屏侧边栏补丁）
   -> node build-preset-patch.mjs       （重建压缩后端的 preset 补丁，见 6.4）
@@ -60,6 +61,9 @@
 | `update-dsh.ps1` | npm 版本检查/安装、运行中保护、更新后重打补丁 | 高 |
 | `update-dsh.vbs` | 计划任务的隐藏入口，指定 `-Channel` | 中 |
 | `patch-dsh-ui.ps1` | 只改布局客户端默认值的幂等补丁 | 高 |
+| `compat-gate.ps1` | 更新前兼容性闸门：按策略拦下会拒载插件的目标版本 | 高 |
+| `check-engines.mjs` | 闸门评估器：按 Loader 规则判定 engines.dsh / peer 范围 | 中 |
+| `compat-policy.json` | 每个插件的闸门策略：block / allow-disable / ignore | 中 |
 | `MAINTAINER-GUIDE.md` | 本文件 | 低 |
 | `verify-launcher.ps1` | 只读兼容性自检 | 低 |
 
@@ -75,6 +79,7 @@
 |---|---|
 | `%TEMP%\dsh-web-launcher.log` | 启动器生命周期日志（UTC 时间） |
 | `%LOCALAPPDATA%\DSH Win Quick Launcher\update.log` | 更新检查/安装日志（本地时间） |
+| `%LOCALAPPDATA%\DSH Win Quick Launcher\update-blocked.json` | 闸门拦下更新时写入的待决策文件；闸门放行时自动删除 |
 | `%LOCALAPPDATA%\DSH Win Quick Launcher\ui-patch.log` | UI 补丁日志 |
 | `%TEMP%\dsh-web-browser-profile` | Edge 专用配置目录，保存 localStorage |
 | `%USERPROFILE%\.dsh` | DSH_HOME：配置、凭据、会话、profile |
@@ -296,6 +301,45 @@ node check-patch.mjs
 若生成器报错（上游 preset 结构变化，例如压缩行自带了 config），不要手改生成
 物；先读新版 preset 原文，再改生成器逻辑，并更新本节。
 
+### 6.5 兼容性闸门与决策循环
+
+插件的 `engines.dsh` 范围（如 `^0.3.0-rc.1`）只覆盖到 0.3.x；DSH 一旦发
+0.4.0，自制插件会被 Loader 拒载。闸门把“拒载”从**更新后的事故**变成
+**更新前的决策**：
+
+```text
+发现新版本 → compat-gate.ps1 评估全部非官方插件的版本声明
+  ├─ 全部满足 → 正常安装
+  ├─ block 策略插件不满足 → 拦下更新（exit 4），写 update-blocked.json
+  │     → 每日 10:05「插件兼容检查」读决策文件 → 读升级指引 + 扫代码
+  │     → 报告修复清单 → 用户批准 → Agent 修复（放宽 engines / 适配代码）
+  │     → 闸门复核通过 → 自动删除决策文件 → 下一次触发正常更新
+  └─ allow-disable 插件不满足 → 放行更新，该插件被 DSH 跳过（功能暂缺），
+        每日报告持续跟踪直到修复
+```
+
+- 评估器 `check-engines.mjs` 用 DSH 安装里的 semver 包，按 Loader 规则判定：
+  `engines.dsh` 存在时单独决定；否则全部 `@deepseek-ai/dsh*` peer 范围都要
+  满足；两者皆无则任何版本可加载。预发布语义与 npm 一致。
+- 策略在 `compat-policy.json`：`block`（默认，自制插件一律 block——放宽
+  声明必须经评估+批准，绝不自动）、`allow-disable`（接受暂缺，更新优先）、
+  `ignore`（不参与判定，如长期禁用的 dshmarket）。
+- 闸门自身出错（node 缺失、评估器异常）→ 更新延后（fail-closed），记 WARN。
+- 手动强制更新：`update-dsh.ps1 -Channel next -SkipGate`（记 WARN；只在
+  明确知道后果时用）。
+- 闸门只判**版本声明**；声明覆盖但 API 已变的情况由每日任务的升级指引
+  比对兜底（预测性检查在更新落地前/后都会做）。
+
+手动演练与复核：
+
+```powershell
+cd "$env:LOCALAPPDATA\DSH Win Quick Launcher"
+# 干跑：只报告，不写决策文件
+powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly
+# 修复后复核某个被拦目标是否已放行
+powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标版本> -ReportOnly
+```
+
 ---
 
 ## 7. 冒烟测试清单
@@ -324,6 +368,8 @@ node check-patch.mjs
 - [ ] 更新成功后，`ui-patch.log` 出现 `applied` 或 `already`。
 - [ ] 更新成功后，`update.log` 出现 `compaction preset patch regenerated for <版本>`。
 - [ ] `verify-launcher.ps1` 的 compaction 三项全 PASS。
+- [ ] `verify-launcher.ps1` 的 compat gate 三项全 PASS，且无 pending decision。
+- [ ] 闸门演练：`compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly` 报 BLOCKED 且不写文件。
 
 ---
 
@@ -381,6 +427,7 @@ node check-patch.mjs
 | 2026-11-23 | 0.2.3-alpha.2 | 24.22.3 | Edge 启动参数加 `--start-maximized`，保证对话轮次导航轨可见 | 通过 |
 | 2026-12-13 | 0.3.0-alpha.1 | 24.22.3 | 切 next 通道（目标 0.3.0-rc.1）；UI 补丁锚点适配 0.3.0 的 `rightbar:widths.rightbar`；自检锚点同步 | 通过 |
 | 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 压缩后端 preset 补丁接入自动更新（版本戳 + 更新后/过期时自动重建）；自检新增 compaction 三项 | 通过 |
+| 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 兼容性闸门：更新前评估插件版本声明，block/allow-disable/ignore 策略 + 决策文件 + 每日评估闭环；0.4.0 拦截/自愈/降级演练通过 | 通过 |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
@@ -398,6 +445,10 @@ npm install -g @deepseek-ai/dsh@latest --no-fund --no-audit
 
 压缩后端插件：在 plugin_manager 里 disable/remove `@local/dsh-compaction-custom`
 即可整体回退到官方压缩；更新器的同步钩子发现插件目录不存在会自动跳过。
+
+兼容性闸门：把 `compat-gate.ps1` 改名（如 `compat-gate.ps1.off`）即可让更新器
+跳过闸门恢复旧行为；或把 `compat-policy.json` 的 default 改成 `allow-disable`
+让所有插件降级放行。决策文件 `update-blocked.json` 可直接删除。
 
 回退单个客户端 bundle：
 
@@ -445,6 +496,10 @@ powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launch
 cd %DSH_FINANCE%\dsh-compaction-custom
 node build-preset-patch.mjs
 node check-patch.mjs
+
+# 兼容性闸门：干跑 / 复核被拦目标
+cd "$env:LOCALAPPDATA\DSH Win Quick Launcher"
+powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly
 
 # 计划任务
 schtasks /Query /TN "DSH Harness Auto Update" /V /FO LIST

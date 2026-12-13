@@ -1,0 +1,15 @@
+{
+  "default": "block",
+  "plugins": {
+    "@local/dsh-peak-valley": "block",
+    "@local/dsh-plugin-reportkit": "block",
+    "@local/dsh-compaction-custom": "block",
+    "dsh-cost-meter": "block",
+    "dshmarket": "ignore"
+  },
+  "_modes": {
+    "block": "目标版本不满足该插件声明时，拦下 DSH 更新并写 update-blocked.json，等每日兼容检查评估+用户批准修复后放行",
+    "allow-disable": "允许更新继续；该插件会被 DSH 拒载（功能暂时缺失），每日报告持续跟踪直到上游/本地修复",
+    "ignore": "不参与闸门判定（适用于长期禁用的插件，如 dshmarket）"
+  }
+}

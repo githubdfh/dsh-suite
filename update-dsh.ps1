@@ -17,11 +17,18 @@
   it re-runs build-preset-patch.mjs when the patch's recorded source DSH
   version differs from the installed one. Sync failures are WARN, never fatal.
 
+  Before installing, compat-gate.ps1 evaluates every non-official profile
+  plugin's version requirement against the target. A "block"-policy plugin
+  that would be refused holds the update (exit 4) and queues update-blocked.json
+  for the daily compat check; "allow-disable" plugins degrade instead.
+  -SkipGate bypasses the gate for a deliberate manual update.
+
   Exit codes:
     0  already current, or updated successfully
     1  error (npm missing, network failure, install failure)
     2  update available but deferred because a DSH server is running
     3  -CheckOnly and an update is available
+    4  update blocked by the compatibility gate (see update-blocked.json)
 
 .PARAMETER CheckOnly
   Only report whether an update is available; never install.
@@ -41,6 +48,8 @@ param(
     [string]$Channel = 'latest',
 
     [switch]$CheckOnly,
+
+    [switch]$SkipGate,
 
     [string]$LogPath = (Join-Path $env:LOCALAPPDATA 'DSH Win Quick Launcher\update.log'),
 
@@ -248,6 +257,11 @@ try {
 
     if ($CheckOnly) {
         Write-Log "update available: $current -> $latest"
+        $gateScript = Join-Path $PSScriptRoot 'compat-gate.ps1'
+        if (Test-Path -LiteralPath $gateScript) {
+            $gateOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $latest -ReportOnly 2>&1
+            foreach ($line in @($gateOut)) { if ("$line".Trim()) { Write-Log "compat gate (dry): $line" } }
+        }
         exit 3
     }
 
@@ -262,6 +276,26 @@ try {
         $pids = ($running | ForEach-Object { $_.ProcessId }) -join ', '
         Write-Log "update deferred: DSH server is running (PID $pids); close all DSH windows and retry" 'WARN'
         exit 2
+    }
+
+    # Compatibility gate: hold the update when a block-policy plugin would be
+    # refused by the target version; the daily compat check assesses and the
+    # user approves fixes before the next trigger proceeds.
+    $gateScript = Join-Path $PSScriptRoot 'compat-gate.ps1'
+    if ($SkipGate) {
+        Write-Log 'compat gate skipped by request (-SkipGate)' 'WARN'
+    } elseif (Test-Path -LiteralPath $gateScript) {
+        $gateOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $latest 2>&1
+        $gateCode = $LASTEXITCODE
+        foreach ($line in @($gateOut)) { if ("$line".Trim()) { Write-Log "compat gate: $line" } }
+        if ($gateCode -eq 4) {
+            Write-Log "update blocked by compatibility gate: $current -> $latest; decision queued in update-blocked.json" 'WARN'
+            exit 4
+        }
+        if ($gateCode -ne 0) {
+            Write-Log "compat gate error (exit $gateCode); update deferred" 'WARN'
+            exit 1
+        }
     }
 
     Write-Log "updating $current -> $latest via npm install -g @deepseek-ai/dsh@$Channel"
