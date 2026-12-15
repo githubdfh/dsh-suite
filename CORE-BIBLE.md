@@ -1,0 +1,165 @@
+# CORE BIBLE — dsh-suite（DSH 本机适配层）
+
+> **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
+> 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
+> 最后校准：2026-12-14 · DSH `0.3.0-rc.1` · channel `next`。
+
+## 1. 这是什么
+
+DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，由三部分与一个每日任务组成：
+
+- **launcher**：`wscript → launcher.cjs → dsh web :3081 → Edge 无地址栏窗口`；关窗停服并触发一次更新检查。
+- **update 管线**：next 通道检查更新 → 兼容性闸门 → npm install → UI 锚点补丁 → compaction preset 补丁重建。
+- **compaction**：自制压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）。
+- **每日 10:05「插件兼容检查」**：决策循环的评估 + 用户批准环节（DSH schedule，报告发回固定会话）。
+
+本仓库 `dsh-suite` **不部署任何运行组件**，只管四件事：
+登记（`suite.json`）、机器状态导出（`machine-state/`）、跨组件脚本（`scripts/`）、已知良好组合快照（`snapshots/`）。
+
+## 2. 位置（2026-12-14 起：物理统一）
+
+统一物理根：**`%DSH_WORKSPACE%\dsh\`**
+
+| 组件 | 物理位置 | 旧访问路径（junction，继续有效） | git |
+|---|---|---|---|
+| launcher | `%DSH_WORKSPACE%\dsh\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher` | 本地 |
+| compaction | `%DSH_WORKSPACE%\dsh\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom` | 本地 |
+| peak-valley | `%DSH_WORKSPACE%\dsh\dsh-peak-valley` | `%DSH_WORKSPACE%\其他\dsh-peak-valley` | 本地 + GitHub |
+| reportkit | `%DSH_WORKSPACE%\dsh\reportkit` | `%DSH_WORKSPACE%\其他\reportkit` | 本地 |
+| dsh-suite | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite` | 本地 |
+
+**为什么是 `work\dsh`**：reportkit 的脚本按「上两级 = 工作区」找 `.venv`（`%DSH_WORKSPACE%\.venv`）与 `_preview`，这个深度必须保住。
+**为何全部靠 junction**：计划任务、桌面快捷方式、profile `link:`、日志路径都钉着旧路径；junction 让它们零改动。
+
+**铁律**：物理文件只在 D 盘根下改；旧路径是指针，**别删除/替换 junction**。备份以新根为准（junction 对备份/同步工具不透明）。
+
+**快捷方式约定**：目标必须是 `C:\Windows\System32\wscript.exe`，参数是带引号的 `start-web.vbs` 全路径，工作目录 = launcher 目录，图标 = `assets\dsh-whale.ico`。**直接以 .vbs 为目标会弹安全提示**（桌面 `DSH Web.lnk`、`Deepseek.lnk` 已按此设置）。
+
+## 3. 今天的事实（基线，必须与新报告对比）
+
+- DSH 安装：`0.3.0-rc.1`；dist-tags：`latest=0.2.2-rc.5`、`next=0.3.0-rc.1`、`alpha=0.3.0-alpha.1`。
+- **通道 `next`**：写在 `launcher\update-dsh.vbs` 的 `-Channel next`。
+- Windows 计划任务 **`DSH Harness Auto Update`**：登录后 1 分钟 + 每天 10:00 → `update-dsh.vbs` → `update-dsh.ps1`。
+- DSH schedule **`插件兼容检查`**：id `schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11`，每天 10:05 Asia/Shanghai，
+  投递到本会话 `<this-session>`；prompt 的**活体**在 DSH schedule 存储，
+  `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
+- 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
+- 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
+- 已知良好快照：`snapshots/20261214-052544-0.3.0-rc.1.json`（DSH rc.1 × 4 仓库 HEAD）。
+- 第三方插件现状：dsh-cost-meter 1.9.112（registry，engines 精确锁已知版本，**每个新的 DSH 版本都要核对范围/有无新版**）；
+  dshmarket 1.88.1（peer 含 `^0.3.0-alpha.1`，用户禁用）。
+- 自制插件版本：peak-valley 1.2.5、reportkit 0.8.1、compaction 1.0.0。
+
+## 4. 更新流水线（`launcher\update-dsh.ps1`）
+
+```
+npm view @deepseek-ai/dsh@<channel> → Compare-SemVer
+  ├─ 已是最新 → 顺带做 compaction 版本戳过期自愈；exit 0
+  ├─ -CheckOnly → 报可用版本 + 闸门干跑（ReportOnly）；exit 3
+  ├─ DSH 在运行（node 进程命令行匹配 dsh\lib\bin.js）→ 延后；exit 2
+  ├─ compat-gate.ps1 -TargetVersion <latest>  → exit 4 = 拦下；exit 2/1 = 闸门自身出错 → 更新延后
+  └─ npm install -g @deepseek-ai/dsh@<channel>
+       → patch-dsh-ui.ps1（UI 锚点补丁；失败 WARN）
+       → build-preset-patch.mjs（compaction preset 重建，强制；失败 WARN）
+```
+
+- **退出码**：0 = 已最新/成功；1 = 错误/闸门出错延后；2 = DSH 运行中延后；3 = CheckOnly 有更新；4 = **兼容性闸门拦下**（`update-blocked.json` 已排队）。
+- **闸门** `compat-gate.ps1`：调 `check-engines.mjs <target> <profileDir> <dshRoot>` 得到每个非官方插件对目标版本的满足性；
+  按 `compat-policy.json` 处置：`block` → 挡；`allow-disable` → 放行但该插件会被 DSH 拒载（报告 degraded）；`ignore` → 不判。
+  挡下时写 `update-blocked.json`（`target`/`blockedAt`/`plugins[]`/`degraded[]`/`profile`）；**放行时自动删除过期决策文件（自愈）**；
+  `-ReportOnly` 只报告不写不删。评估器异常 → exit 2 → 更新延后（fail-closed）。
+- **`-SkipGate`**：手动旁路闸门，记 WARN。**只在用户明确同意时用**。
+- **UI 补丁** `patch-dsh-ui.ps1`：只改 `dsh-client-ui-layout/lib/client.js` 的初始值
+  `…narrowExpanded:false,rightbar:widths.rightbar` → `true`（**锚点字符串在 patch-dsh-ui.ps1 与 verify-launcher.ps1 各有一份，必须同步改**）。
+- **compaction 补丁**：`build-preset-patch.mjs` 头部写 `# Source DSH version: <ver>`；生成物逐字复制 5 个 preset 的插件列表，只换压缩行；
+  自动发现 preset（已知 5 个必须存在）。`已是最新` 时若戳 ≠ 安装版本也会重建；`-CheckOnly` 下只报不写。
+- 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
+
+## 5. 决策循环（闸门 → 每日检查 → 你批准 → 修复 → 放行）
+
+1. 闸门拦下 → `launcher\update-blocked.json` 出现。**它存在即当天最高优先级**。
+2. 每日 10:05 任务走 **D 分支**：读决策文件 → `npm pack` 目标版本到临时目录读 `docs/upgrade-guide`（lastInstalled → target 每个版本目录）→ 扫被拦插件源码 →
+   区分「仅声明过时」（放宽 engines 即可，但必须先确认指引无 API 命中）还是「接口真变了」（要改代码）→ 出修复清单等用户批准。
+3. 用户批准后修复（改源码 / 放宽 engines / 改 patch 脚本 / commit）。**不动未批准的条目**；改前说清影响文件。
+4. 复核：`compat-gate.ps1 -TargetVersion <目标> -ReportOnly`，exit 0 即放行条件成立。
+5. 下一次触发（DSH 关闭时 / 次日 10:00 / 关窗钩子）→ 闸门真实通过 → 自动删 `update-blocked.json` → 安装。**不要替用户关窗口**。
+6. 安装成功后（A 分支）当天/次日日报复核：bundle 无 error、fiberPhase active、自检 28 项 PASS。
+7. 验证通过后：`snapshot.ps1 -Label "…"` → `export-machine-state.ps1` → 本仓库 commit。**做完才算这次升级闭环。**
+
+## 6. 铁律（不变量）
+
+1. **判断自动化，决策留给用户**：放宽 `engines.dsh`、改插件代码、改生成器逻辑、改闸门策略、插件启停/安装、`-SkipGate`、DSH 手动升级 → 都必须用户批准。
+   严禁自动豁免版本（version exemption 是风险承担，不是修复）。
+2. 版本声明下界 = 运行版本原样（含预发布后缀）；`^0.x.y` 的 caret 锁 minor——0.4.0 一定被拒，这是设计上的决策点，不是 bug。
+3. `engines.dsh` 存在时 DSH 只认它（peerDependencies 被忽略）；无 engines 时全部 `@deepseek-ai/dsh*` peer 都须满足；两者皆无 → 任何版本可加载。
+4. UI 锚点字符串**双份**：`patch-dsh-ui.ps1` ↔ `verify-launcher.ps1`，漂移过一次；改一处必须改另一处并跑自检。
+5. DSH 升级后 compaction 补丁必须重建（已自动）；生成器对上游 preset 结构变化 **fail-closed**（如压缩行自带 config 就抛错）——这是设计，不是要绕过的 bug。
+6. 旧路径是 junction：不要删、不要重建为普通目录；物理文件只在新根下改。
+7. 绝不手改 registry 安装的包（cost-meter 等）→ 用插件管理器/registry 升级。
+8. 每日 prompt 的活体在 DSH schedule 存储；`docs/daily-task-prompt.md` 只是参考，改完 prompt 要 export。
+9. 不要在 DSH 运行中 `npm install -g` 替换 DSH 包（更新器已强制延后）。
+10. 报告用中文、给证据（指引条目 + 文件:行）；`verify-all.ps1` 必须 FAIL=0。
+11. 敏感边界（2026-12-15 起公开仓库脱敏）：`machine-state/` 含 Windows SID、个人模型配置（baseURL、apiKeyEnv 变量名，不含密钥）、本机路径 —— **已 gitignore、仅本地导出，不要 `git add`**；`suite.json` 用 `%USERPROFILE%` 占位，由 `scripts\suite-common.ps1` 的 `Get-Suite` 读取时展开（改读 suite 的脚本用 `Get-Suite -Root $root`）；会话 id 用 `<…-session>` 占位；`snapshot.ps1` 不写组件绝对路径。`.credentials.yaml`、日志、决策文件、`launcher.config.json`、`relocate.pending`、`update.lock` 不入库。
+
+## 7. 常用命令（`cd %DSH_WORKSPACE%\dsh\dsh-suite`）
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\status.ps1            # 一屏总览（版本/通道/各仓库 HEAD/闸门/补丁新鲜度/任务）
+powershell -ExecutionPolicy Bypass -File scripts\verify-all.ps1        # 跨组件验证（28 项自检 + check-patch + 闸门干跑 + 仓库清洁）
+powershell -ExecutionPolicy Bypass -File scripts\snapshot.ps1 -Label "…"  # 已知良好组合（DSH × 各仓库 HEAD × 策略/任务哈希）
+powershell -ExecutionPolicy Bypass -File scripts\export-machine-state.ps1 # 刷新 machine-state + docs/daily-task-prompt.md
+powershell -ExecutionPolicy Bypass -File scripts\relocate-launcher.ps1    # 一次性迁移（已完成；保留备查）
+
+# 闸门单独用
+powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Quick Launcher\compat-gate.ps1" -TargetVersion 0.4.0 -ReportOnly
+# 更新器干跑
+powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel next
+```
+
+## 8. 每次 DSH 升级后（收尾清单）
+
+- [ ] 更新日志 / 闸门 / 每日报告确认已装版本；`verify-launcher.ps1` 28 项 PASS（含 compaction freshness/coverage/structure、gate dry-run、UI 锚点）。
+- [ ] 所有非官方 bundle 无 `error`、fiberPhase active（`plugin_manager list_bundles/list_plugins`）。
+- [ ] `snapshot.ps1` 记录组合 → `export-machine-state.ps1` → 三个相关仓库 commit（peak-valley 还要 push）。
+- [ ] 更新 `suite.json` 的 `dshRoot`/版本相关登记（如需要）、`state.json` 回写。
+
+## 9. 坑与教训（本会话踩过的）
+
+- **PS 5.1**：`$PSScriptRoot` 在 param 默认值里为空 → 在脚本体里用 `$MyInvocation`/`$scriptDir` 解析；`$ErrorActionPreference='Stop'` 下 robocopy 后清理失败会抛。
+- **编码**：reportkit 的 `verify.ps1` 是 UTF-8 无 BOM 带中文 → 必须用 `pwsh`（PowerShell 7）跑，`powershell` 5.1 会报 `missing the terminator`。启动器脚本全英文 ASCII，`powershell` 5.1 即可。
+- **launcher 目录被锁**：运行中的 `launcher.cjs` 把目录钉为 CWD，Windows 阻止删除/改名 → 迁移需等其退出（关窗钩子/手动）；`relocate.pending` + 更新器是自动完成机制。
+- **junction 链**：profile 的 `node_modules\@local\*` 也是 junction，指向旧路径 → 旧路径 junction → 新根（链式解析正常）。
+- **verify-launcher 曾硬编码旧 UI 锚点**（`rightbar:null`）导致误报 FAIL → 已改；锚点同时写在两处，见铁律 4。
+- **cost-meter 精确锁**：历史上每次 DSH 升版都拒载（alpha.1→rc.1 时 1.9.110 被拒，升 1.9.111/112 才过）。下一个 RC 发布时闸门大概率会拦下并排队，属正常流程。
+- **compaction 生成器**：写代码时的 `!includes` 反写曾让 5 个 preset 全部报错——自检/生成器报错时先读源码；生成器对结构变化 fail-closed。
+- **`relocate.pending` 旧标志**已在迁移完成后删除；`relocation.log` 可留作历史。
+- **dshmarket**：用户长期禁用，闸门 `ignore`；不要因为"兼容了"就擅自启用。
+- **重建 DSH 安装包内的文件**（UI 补丁）在下次升级后被覆盖，由更新器自动重打，无需手工。
+
+## 10. 文档地图
+
+| 文档 | 内容 |
+|---|---|
+| `docs/ARCHITECTURE.md` | 全景图、组件/部署、耦合点、升级 runbook、git 取舍、junction 说明 |
+| `launcher\MAINTAINER-GUIDE.md` | 启动器维护手册：§6.3 补丁失败、§6.4 compaction 同步、§6.5 闸门与决策循环、冒烟清单、回滚、命令 |
+| `launcher\README.md` / `AGENTS.md` | 启动器上游说明与安装说明 |
+| `dsh-compaction-custom\README.md` | compaction 插件设计与限制（含自动更新同步） |
+| `docs/daily-task-prompt.md` | 每日任务 prompt 参考副本（活体在 DSH schedule） |
+| `machine-state\*` | 计划任务 XML、profile 清单快照 —— **本地导出（gitignore），不进公开仓库** |
+| `snapshots\*` | 已知良好组合（跨仓库回滚依据） |
+
+## 11. 信息来源（事实出处）
+
+本圣经的事实来自两类来源，**并已回查项目自己的开发会话**（不是只看本窗口）：
+
+1. **本会话** `<this-session>`（本页所在窗口）：创建 dsh-suite umbrella、闸门与决策循环、
+   compaction 自动同步、四仓库物理合并 + junction、快捷方式修复、每日兼容检查报告。
+2. **启动器开发会话** `<launcher-dev-session>`（2026-11-14 起）：launcher.cjs、update-dsh.ps1、
+   计划任务（登录+1min / 每天 10:00）、关窗触发更新、`update-dsh.vbs` 通道开关、UI 补丁、启动器自检脚本的原始设计。
+3. **各组件仓库文档**：`launcher\MAINTAINER-GUIDE.md`（最新操作手册）、`docs\ARCHITECTURE.md`、`dsh-compaction-custom\README.md`。
+4. **peak-valley 开发会话** `<peak-valley-dev-session>` 与 **reportkit 开发会话** `<reportkit-dev-session>`
+   （细节见各自 CORE-BIBLE 的「历史与来源」节）。
+
+**会话不在本店时**：DSH 会话日志在 `~\.dsh\sessions\<cwd-encoded>\session-<id>\session.v4.jsonl.zstd`（zstd 压缩的 JSONL，
+本机 Node 24 可用 `zlib.zstdDecompressSync` 解压后用文本检索）；标题/开头在首行 user 消息里。
+用户说的「对应项目的窗口」就是这些开发会话。**改圣经前先回查对应会话**，不要只凭 repo 文档或印象。

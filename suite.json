@@ -1,0 +1,70 @@
+{
+  "name": "dsh-suite",
+  "description": "Umbrella repo for the machine-local DSH adaptation layer: launcher + auto-update pipeline + compaction backend. Components stay in their own repos at their required deploy paths; this repo owns the cross-component view, machine-state exports, and known-good snapshots.",
+  "consolidatedRoot": "%DSH_WORKSPACE%/dsh",
+  "layoutNote": "All component repos physically live under consolidatedRoot (one D: location). Old access paths remain valid through directory junctions, so the scheduled task, desktop shortcut, profile link: specs, and log paths need no changes. component.path is the stable access path; realPath is the physical location.",
+  "junctions": {
+    "%DSH_FINANCE%/dsh-compaction-custom": "%DSH_WORKSPACE%/dsh/dsh-compaction-custom",
+    "%DSH_WORKSPACE%/其他/dsh-peak-valley": "%DSH_WORKSPACE%/dsh/dsh-peak-valley",
+    "%DSH_WORKSPACE%/其他/reportkit": "%DSH_WORKSPACE%/dsh/reportkit",
+    "%DSH_WORKSPACE%/其他/dsh-suite": "%DSH_WORKSPACE%/dsh/dsh-suite",
+    "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher": "%DSH_WORKSPACE%/dsh/launcher"
+  },
+  "relocationCompleted": "2026-12-14: launcher moved to %DSH_WORKSPACE%/dsh/launcher; old %LOCALAPPDATA% path is a junction; relocate.pending removed",
+  "dshRoot": "%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh",
+  "profileDir": "%USERPROFILE%/.dsh/profiles/web",
+  "dailyScheduleId": "schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11",
+  "scheduleStore": "%USERPROFILE%/.dsh/storages/schedule.json",
+  "stateFile": "%DSH_WORKSPACE%/其他/.plugin-compat-check/state.json",
+  "scheduledTaskName": "DSH Harness Auto Update",
+  "components": [
+    {
+      "id": "launcher",
+      "path": "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher",
+      "realPath": "%DSH_WORKSPACE%/dsh/launcher",
+      "repo": "self",
+      "remote": null,
+      "role": "Desktop launcher (hidden Edge app window), auto-update pipeline (channel/gate/UI patch/compaction sync), compatibility self-check",
+      "deploy": "Repo lives at realPath; the path field is a junction kept for the scheduled task, shortcuts, and log defaults. Desktop shortcuts must target wscript.exe with start-web.vbs as argument (direct .vbs targets trigger a security prompt); icon: assets/dsh-whale.ico."
+    },
+    {
+      "id": "compaction",
+      "path": "%DSH_WORKSPACE%/dsh/dsh-compaction-custom",
+      "accessPath": "%DSH_FINANCE%/dsh-compaction-custom (junction)",
+      "repo": "self",
+      "remote": null,
+      "role": "Checkpoint compaction backend (summarize override) + generated preset patch + generator/checker",
+      "deploy": "profile link: dependency points here; cordis.patch.yml is generated against the installed DSH presets"
+    },
+    {
+      "id": "peak-valley",
+      "path": "%DSH_WORKSPACE%/dsh/dsh-peak-valley",
+      "accessPath": "%DSH_WORKSPACE%/其他/dsh-peak-valley (junction)",
+      "repo": "self",
+      "remote": "https://github.com/githubdfh/dsh-peak-valley.git",
+      "related": true,
+      "role": "Sidebar Peak/Valley pricing indicator (covered by the daily compat check)",
+      "deploy": "profile link: dependency"
+    },
+    {
+      "id": "reportkit",
+      "path": "%DSH_WORKSPACE%/dsh/reportkit",
+      "accessPath": "%DSH_WORKSPACE%/其他/reportkit (junction)",
+      "repo": "self",
+      "remote": null,
+      "related": true,
+      "role": "Report CLI (Python) + DSH tool plugin (covered by the daily compat check)",
+      "deploy": "profile link: dependency on the dsh-plugin subdirectory"
+    }
+  ],
+  "couplings": [
+    "update-dsh.ps1 -CompactionDir default -> compaction path",
+    "compaction build-preset-patch.mjs default DSH_ROOT / argv override -> dshRoot",
+    "compaction check-patch.mjs YAML import -> dshRoot/node_modules/yaml",
+    "compat-gate.ps1 -ProfileDir default -> profileDir",
+    "check-engines.mjs semver import -> dshRoot/node_modules/semver",
+    "profile package.json link: specs -> component paths",
+    "scheduled task -> update-dsh.vbs (-Channel next) -> update-dsh.ps1",
+    "daily schedule (dailyScheduleId) reads update-blocked.json / state.json and drives the assess-fix-clear loop"
+  ]
+}

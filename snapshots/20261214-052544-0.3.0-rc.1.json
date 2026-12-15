@@ -1,0 +1,38 @@
+{
+    "takenAt":  "2026-12-14 05:25:44",
+    "label":  "初始已知良好组合：rc.1 + 闸门 + compaction 同步",
+    "dshVersion":  "0.3.0-rc.1",
+    "compactionStamp":  "0.3.0-rc.1",
+    "components":  [
+                       {
+                           "id":  "launcher",
+                           "path":  "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher",
+                           "branch":  "master",
+                           "head":  "44a36af807665de29355a0573323b9367267ace2",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "compaction",
+                           "path":  "%DSH_FINANCE%/dsh-compaction-custom",
+                           "branch":  "master",
+                           "head":  "79096a9c7b5ff101f65ca2d6d83f1ab3a7ed1381",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "peak-valley",
+                           "path":  "%DSH_WORKSPACE%/其他/dsh-peak-valley",
+                           "branch":  "master",
+                           "head":  "08bb54db6cfa4b7a24d8c7d20f743087bed9e2ea",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "reportkit",
+                           "path":  "%DSH_WORKSPACE%/其他/reportkit",
+                           "branch":  "master",
+                           "head":  "ce6deb5943f2b5a7df5b68b05510b7641c42b976",
+                           "dirty":  0
+                       }
+                   ],
+    "policyHash":  "6D0038B219FD99622C37BFBAB3FB177E344803F2B05B9044F4273B2F0181CE05",
+    "taskXmlHash":  "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
