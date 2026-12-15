@@ -23,6 +23,11 @@
   for the daily compat check; "allow-disable" plugins degrade instead.
   -SkipGate bypasses the gate for a deliberate manual update.
 
+  While this run may replace the package (after -CheckOnly and the running
+  guard), it holds update.lock {pid, startedAt}; launcher.cjs waits for the
+  lock to disappear before starting DSH, so reopening the window during the
+  install cannot lock native files mid-replace. The lock is removed in finally.
+
   Exit codes:
     0  already current, or updated successfully
     1  error (npm missing, network failure, install failure)
@@ -60,6 +65,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:LogPath = [IO.Path]::GetFullPath($LogPath)
+$script:UpdateLockPath = Join-Path $PSScriptRoot 'update.lock'
+$script:UpdateLockOwned = $false
 
 function Write-Log {
     param(
@@ -299,6 +306,21 @@ try {
         exit 3
     }
 
+    # From here on this run may replace the installation. Hold update.lock so
+    # a launcher started during the update waits for us (launcher.cjs reads
+    # it before spawning DSH) instead of loading native files mid-install —
+    # the EBUSY "reopen race" seen on 2026-12-15.
+    try {
+        $lockInfo = [ordered]@{
+            pid = $PID
+            startedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+        } | ConvertTo-Json -Compress
+        Set-Content -LiteralPath $script:UpdateLockPath -Value $lockInfo -Encoding UTF8
+        $script:UpdateLockOwned = $true
+    } catch {
+        Write-Log "could not create update.lock: $($_.Exception.Message)" 'WARN'
+    }
+
     $running = @(
         Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
             Where-Object {
@@ -368,6 +390,9 @@ try {
     Write-Log ("ERROR: " + $_.Exception.Message) 'ERROR'
     $exitCode = 1
 } finally {
+    if ($script:UpdateLockOwned) {
+        try { Remove-Item -LiteralPath $script:UpdateLockPath -Force -ErrorAction SilentlyContinue } catch {}
+    }
     if ($mutexOwned) {
         try { $mutex.ReleaseMutex() } catch {}
     }

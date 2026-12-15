@@ -2,4 +2,5 @@ launcher.config.json
 *.log
 update-blocked.json
 relocate.pending
+update.lock
 *.lnk

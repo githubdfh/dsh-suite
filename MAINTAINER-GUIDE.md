@@ -86,6 +86,7 @@
 | `%TEMP%\dsh-web-launcher.log` | 启动器生命周期日志（UTC 时间） |
 | `%LOCALAPPDATA%\DSH Win Quick Launcher\update.log` | 更新检查/安装日志（本地时间） |
 | `%LOCALAPPDATA%\DSH Win Quick Launcher\update-blocked.json` | 闸门拦下更新时写入的待决策文件；闸门放行时自动删除 |
+| `%LOCALAPPDATA%\DSH Win Quick Launcher\update.lock` | 更新进行中标记（updater 在安装期间持有；`launcher.cjs` 启动时若见到它会等它消失再拉起 DSH，最多 5 分钟） |
 | `%LOCALAPPDATA%\DSH Win Quick Launcher\ui-patch.log` | UI 补丁日志 |
 | `%TEMP%\dsh-web-browser-profile` | Edge 专用配置目录，保存 localStorage |
 | `%USERPROFILE%\.dsh` | DSH_HOME：配置、凭据、会话、profile |
@@ -392,6 +393,7 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 | 发送消息提示会话被占用 | 运行中的 DSH 实例 | 两个进程共享 DSH_HOME；关掉一个或新建会话 |
 | 关窗后端口不释放 | 进程树、`taskkill` | Edge 进程模型变化；启动器未收到 `exit` |
 | 更新一直 deferred | `update.log` 中的 PID | 有 DSH 在运行；关闭窗口后再等下一次检查 |
+| 关窗后立刻重开，窗口迟迟不出现 | `%TEMP%\dsh-web-launcher.log` 的 `update in progress` / `update lock released` | 正常：更新进行中，launcher 等 `update.lock` 消失后才启动 DSH（最多 5 分钟）；锁超过 15 分钟或属主 pid 不存在会被忽略 |
 | 更新报 `EBADENGINE` | `node -v`、npm engines | Node 低于目标通道要求 |
 | 更新后侧边栏回退 | `ui-patch.log` | 补丁锚点变化；按第 6.3 节适配 |
 | 黑框一闪 | 入口/子进程 | 入口不是 wscript 或子进程未隐藏 |
@@ -435,6 +437,7 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 | 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 压缩后端 preset 补丁接入自动更新（版本戳 + 更新后/过期时自动重建）；自检新增 compaction 三项 | 通过 |
 | 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 兼容性闸门：更新前评估插件版本声明，block/allow-disable/ignore 策略 + 决策文件 + 每日评估闭环；0.4.0 拦截/自愈/降级演练通过 | 通过 |
 | 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 更新器错误诊断修复：原生命令统一走 `Invoke-NativeCapture`（PS 5.1 下 stderr 不再提前终止，npm ETARGET 的 notarget 细节可入日志）；失败日志带耗时；CheckOnly 冒烟通过 | 通过 |
+| 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 关窗后立即重开的 EBUSY 竞态防护：updater 安装期间写 `update.lock`（pid+startedAt），`launcher.cjs` 启动时若锁存活则每秒轮询等其消失（上限 5 分钟，15 分钟以上或 pid 已死的锁视为陈旧并忽略） | 通过（单测） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

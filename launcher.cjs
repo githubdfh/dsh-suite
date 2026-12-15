@@ -71,6 +71,64 @@ function killTree(pid) {
   try { execFileSync(taskkill, ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); } catch (e) {}
 }
 
+// --- update-in-progress lock ------------------------------------------------
+// update-dsh.ps1 writes update.lock while it may replace the DSH package. If
+// the user reopens the launcher inside that window, DSH must NOT start yet: a
+// fresh server loads native CUA binaries that npm is trying to rename (EBUSY,
+// observed 2026-12-15). Wait for the lock to disappear, then start DSH.
+const UPDATE_LOCK = path.join(__dirname, 'update.lock');
+const UPDATE_LOCK_MAX_WAIT_MS = 5 * 60 * 1000;
+const UPDATE_LOCK_STALE_MS = 15 * 60 * 1000;
+
+function readUpdateLockInfo() {
+  try { return JSON.parse(fs.readFileSync(UPDATE_LOCK, 'utf8')); } catch (e) { return null; }
+}
+
+function updateLockActive() {
+  let stat;
+  try { stat = fs.statSync(UPDATE_LOCK); } catch (e) { return false; }
+  let started = stat.mtimeMs;
+  let pid = null;
+  const info = readUpdateLockInfo();
+  if (info && typeof info === 'object') {
+    if (info.pid) pid = info.pid;
+    if (typeof info.startedAt === 'string') {
+      const parsed = Date.parse(info.startedAt);
+      if (Number.isFinite(parsed)) started = parsed;
+    }
+  }
+  if (!Number.isFinite(started) || Date.now() - started > UPDATE_LOCK_STALE_MS) {
+    log('update.lock is stale; ignoring it');
+    try { fs.unlinkSync(UPDATE_LOCK); } catch (e) {}
+    return false;
+  }
+  if (pid) {
+    let alive = true;
+    try { process.kill(pid, 0); } catch (e) { alive = e.code === 'EPERM'; }
+    if (!alive) {
+      log('update.lock owner pid ' + pid + ' is gone; ignoring it');
+      try { fs.unlinkSync(UPDATE_LOCK); } catch (e) {}
+      return false;
+    }
+  }
+  return true;
+}
+
+async function waitForUpdateLock() {
+  if (!updateLockActive()) return;
+  const info = readUpdateLockInfo() || {};
+  const started = Date.now();
+  log('update in progress (update.lock pid=' + (info.pid || '?') + '); waiting before starting DSH');
+  while (Date.now() - started < UPDATE_LOCK_MAX_WAIT_MS) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    if (!fs.existsSync(UPDATE_LOCK)) {
+      log('update lock released after ' + Math.round((Date.now() - started) / 1000) + 's; continuing');
+      return;
+    }
+  }
+  log('update.lock still present after ' + Math.round((Date.now() - started) / 1000) + 's; continuing anyway');
+}
+
 (async () => {
   const cfg = loadConfig();
   log('launcher start, pid=' + process.pid + ', mode=' + cfg.mode);
@@ -85,6 +143,9 @@ function killTree(pid) {
     process.exit(1);
   }
   process.env.PATH = process.env.PATH + ';' + path.join(process.env.APPDATA || '', 'npm');
+
+  // If an update is being applied right now, let it finish first (bounded).
+  await waitForUpdateLock();
 
   // 1. Start the dsh server hidden. --no-open: the launcher opens the browser
   //    itself once it sees the authenticated URL on stdout.
