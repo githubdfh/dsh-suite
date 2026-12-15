@@ -1,0 +1,34 @@
+﻿{
+    "takenAt":  "2026-12-15 21:18:39",
+    "label":  "0.3.0-rc.2 升级验证通过（自动安装）",
+    "dshVersion":  "0.3.0-rc.2",
+    "compactionStamp":  "0.3.0-rc.2",
+    "components":  [
+                       {
+                           "id":  "launcher",
+                           "branch":  "master",
+                           "head":  "66f61cbe9895a775156975b35801051bdd1101aa",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "compaction",
+                           "branch":  "master",
+                           "head":  "72817a25c99c5c4bc4cf80db422003159dfc68bf",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "peak-valley",
+                           "branch":  "master",
+                           "head":  "1516c4e65f0fbba9d7e95d4f3a0b759c02766986",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "reportkit",
+                           "branch":  "master",
+                           "head":  "5c4b1be844317b0f17ebb2229f8bb33dec5a3f46",
+                           "dirty":  1
+                       }
+                   ],
+    "policyHash":  "6D0038B219FD99622C37BFBAB3FB177E344803F2B05B9044F4273B2F0181CE05",
+    "taskXmlHash":  "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
