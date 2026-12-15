@@ -10,9 +10,12 @@
  *  - without engines.dsh, every @deepseek-ai/dsh or @deepseek-ai/dsh-*
  *    peerDependencies range must match;
  *  - a plugin with neither declaration loads on any version.
- * SemVer prerelease semantics are the standard ones (a prerelease target only
- * matches a comparator carrying a prerelease on the same core tuple), which is
- * what the loader's examples describe.
+ * Prerelease targets participate in ranges: the loader calls
+ * `semver.satisfies(version, range, { includePrerelease: true })` (see
+ * @deepseek-ai/dsh-app-boot lib/index.js `satisfies`), so `*` happily accepts
+ * `0.3.0-rc.2`. Plain semver without includePrerelease would wrongly reject it.
+ * The gate must mirror the loader exactly or it will false-block an update that
+ * DSH would have loaded (observed 2026-12-15 with dsh-cost-meter@1.9.117).
  *
  * Exit codes: 0 evaluation produced (see per-plugin `satisfied`), 2 structural
  * error (profile/manifest/semver unavailable).
@@ -61,21 +64,26 @@ function manifestPath(name, spec) {
   return null
 }
 
+/** Same predicate as @deepseek-ai/dsh-app-boot `satisfies`: prereleases participate. */
+function dshSatisfies(range) {
+  return typeof range === 'string' && range.trim() !== '' && semver.satisfies(TARGET, range, { includePrerelease: true })
+}
+
+const WORKSPACE_RUNTIME = new Set(['workspace:^', 'workspace:~', 'workspace:*'])
+
 /** Decide one manifest against the target, exactly like the loader. */
 function evaluate(manifest) {
   const engines = manifest.engines?.dsh
   if (engines !== undefined) {
     if (typeof engines !== 'string') return { kind: 'engines.dsh', range: String(engines), satisfied: false, note: 'non-string engines.dsh (malformed)' }
-    if (engines.trim() === '' || engines.startsWith('workspace:') || semver.validRange(engines) === null) {
-      return { kind: 'engines.dsh', range: engines, satisfied: false, note: 'empty/invalid/workspace range rejects every version' }
-    }
-    return { kind: 'engines.dsh', range: engines, satisfied: semver.satisfies(TARGET, engines) }
+    return { kind: 'engines.dsh', range: engines, satisfied: dshSatisfies(engines) }
   }
   const peers = manifest.peerDependencies ?? {}
   const dshPeers = Object.entries(peers).filter(([name]) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-'))
   if (dshPeers.length === 0) return { kind: 'none', range: null, satisfied: true }
   const ranges = Object.fromEntries(dshPeers)
-  const satisfied = dshPeers.every(([, range]) => semver.validRange(range) !== null && semver.satisfies(TARGET, range))
+  // For peers only, workspace:^/~/* mean "the current runtime" (loader rule).
+  const satisfied = dshPeers.every(([, range]) => dshSatisfies(WORKSPACE_RUNTIME.has(range) ? TARGET : range))
   return { kind: 'peerDependencies', range: ranges, satisfied }
 }
 

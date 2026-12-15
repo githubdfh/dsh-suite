@@ -438,6 +438,7 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 | 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 兼容性闸门：更新前评估插件版本声明，block/allow-disable/ignore 策略 + 决策文件 + 每日评估闭环；0.4.0 拦截/自愈/降级演练通过 | 通过 |
 | 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 更新器错误诊断修复：原生命令统一走 `Invoke-NativeCapture`（PS 5.1 下 stderr 不再提前终止，npm ETARGET 的 notarget 细节可入日志）；失败日志带耗时；CheckOnly 冒烟通过 | 通过 |
 | 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 关窗后立即重开的 EBUSY 竞态防护：updater 安装期间写 `update.lock`（pid+startedAt），`launcher.cjs` 启动时若锁存活则每秒轮询等其消失（上限 5 分钟，15 分钟以上或 pid 已死的锁视为陈旧并忽略） | 通过（单测） |
+| 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | 闸门评估器对齐 loader 语义：`semver.satisfies(..., { includePrerelease: true })`（`*` 接受 0.3.0-rc.2，修复对 cost-meter 1.9.117 的 false-block）；peer 的 `workspace:*`/`workspace:^`/`workspace:~` 按运行版本处理；新增回归测试 `check-engines.test.mjs` | 通过（12 用例） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
