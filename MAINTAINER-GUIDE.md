@@ -434,6 +434,7 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 | 2026-12-13 | 0.3.0-alpha.1 | 24.22.3 | 切 next 通道（目标 0.3.0-rc.1）；UI 补丁锚点适配 0.3.0 的 `rightbar:widths.rightbar`；自检锚点同步 | 通过 |
 | 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 压缩后端 preset 补丁接入自动更新（版本戳 + 更新后/过期时自动重建）；自检新增 compaction 三项 | 通过 |
 | 2026-12-14 | 0.3.0-rc.1 | 24.22.3 | 兼容性闸门：更新前评估插件版本声明，block/allow-disable/ignore 策略 + 决策文件 + 每日评估闭环；0.4.0 拦截/自愈/降级演练通过 | 通过 |
+| 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 更新器错误诊断修复：原生命令统一走 `Invoke-NativeCapture`（PS 5.1 下 stderr 不再提前终止，npm ETARGET 的 notarget 细节可入日志）；失败日志带耗时；CheckOnly 冒烟通过 | 通过 |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

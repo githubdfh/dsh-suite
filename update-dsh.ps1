@@ -77,6 +77,28 @@ function Write-Log {
     }
 }
 
+# Windows PowerShell 5.1 turns a native command's stderr into ErrorRecords; with
+# $ErrorActionPreference = 'Stop' the first stderr line terminates the script
+# before we can read the exit code — the catch then logs only that first line
+# (this is how the npm ETARGET detail was lost on 2026-12-15). Run native
+# commands through this helper: it captures combined stdout+stderr as plain
+# strings without letting stderr throw, and returns the real exit code.
+function Invoke-NativeCapture {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$ArgumentList = @()
+    )
+    $savedPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(& $FilePath @ArgumentList 2>&1 | ForEach-Object { "$_" })
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $savedPreference
+    }
+    return [pscustomobject]@{ ExitCode = $code; Lines = $lines }
+}
+
 function Compare-SemVer {
     param(
         [string]$Left,
@@ -165,10 +187,10 @@ function Sync-CompactionPreset {
         Write-Log 'compaction preset sync failed: node not found on PATH' 'WARN'
         return
     }
-    $output = & $node.Source $builder $DshRoot 2>&1
-    $code = $LASTEXITCODE
+    $syncResult = Invoke-NativeCapture -FilePath $node.Source -ArgumentList @($builder, $DshRoot)
+    $code = $syncResult.ExitCode
     if ($code -ne 0) {
-        $tail = (@($output | Select-Object -Last 4) -join ' | ').Trim()
+        $tail = (@($syncResult.Lines | Select-Object -Last 4) -join ' | ').Trim()
         Write-Log "compaction preset sync failed (exit $code): $tail" 'WARN'
         return
     }
@@ -212,8 +234,8 @@ try {
     if (Test-Path -LiteralPath $relocFlag) {
         $relocScript = '%DSH_WORKSPACE%\dsh\dsh-suite\scripts\relocate-launcher.ps1'
         if (Test-Path -LiteralPath $relocScript) {
-            $relocOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $relocScript -WaitSeconds 15 -FlagFile $relocFlag 2>&1
-            foreach ($line in @($relocOut)) { if ("$line".Trim()) { Write-Log "relocation: $line" } }
+            $relocResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $relocScript, '-WaitSeconds', '15', '-FlagFile', $relocFlag)
+            foreach ($line in @($relocResult.Lines)) { if ("$line".Trim()) { Write-Log "relocation: $line" } }
         }
     }
 
@@ -271,8 +293,8 @@ try {
         Write-Log "update available: $current -> $latest"
         $gateScript = Join-Path $PSScriptRoot 'compat-gate.ps1'
         if (Test-Path -LiteralPath $gateScript) {
-            $gateOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $latest -ReportOnly 2>&1
-            foreach ($line in @($gateOut)) { if ("$line".Trim()) { Write-Log "compat gate (dry): $line" } }
+            $gateDry = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest, '-ReportOnly')
+            foreach ($line in @($gateDry.Lines)) { if ("$line".Trim()) { Write-Log "compat gate (dry): $line" } }
         }
         exit 3
     }
@@ -297,9 +319,9 @@ try {
     if ($SkipGate) {
         Write-Log 'compat gate skipped by request (-SkipGate)' 'WARN'
     } elseif (Test-Path -LiteralPath $gateScript) {
-        $gateOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $latest 2>&1
-        $gateCode = $LASTEXITCODE
-        foreach ($line in @($gateOut)) { if ("$line".Trim()) { Write-Log "compat gate: $line" } }
+        $gateResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest)
+        $gateCode = $gateResult.ExitCode
+        foreach ($line in @($gateResult.Lines)) { if ("$line".Trim()) { Write-Log "compat gate: $line" } }
         if ($gateCode -eq 4) {
             Write-Log "update blocked by compatibility gate: $current -> $latest; decision queued in update-blocked.json" 'WARN'
             exit 4
@@ -311,10 +333,12 @@ try {
     }
 
     Write-Log "updating $current -> $latest via npm install -g @deepseek-ai/dsh@$Channel"
-    $installOutput = & $npm.Source install -g "@deepseek-ai/dsh@$Channel" --no-fund --no-audit --loglevel=error 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        $tail = (@($installOutput | Select-Object -Last 12) -join ' | ').Trim()
-        Write-Log "npm install failed (exit $LASTEXITCODE): $tail" 'ERROR'
+    $installStartedAt = Get-Date
+    $installResult = Invoke-NativeCapture -FilePath $npm.Source -ArgumentList @('install', '-g', "@deepseek-ai/dsh@$Channel", '--no-fund', '--no-audit', '--loglevel=error')
+    if ($installResult.ExitCode -ne 0) {
+        $tail = (@($installResult.Lines | Select-Object -Last 12) -join ' | ').Trim()
+        $elapsed = [int]((Get-Date) - $installStartedAt).TotalSeconds
+        Write-Log "npm install failed (exit $($installResult.ExitCode), ${elapsed}s): $tail" 'ERROR'
         exit 1
     }
 
@@ -325,12 +349,12 @@ try {
     # sidebar default-expanded patch before the next DSH window starts.
     $patcher = Join-Path $PSScriptRoot 'patch-dsh-ui.ps1'
     if (Test-Path -LiteralPath $patcher) {
-        $patchOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $patcher 2>&1
-        $patchCode = $LASTEXITCODE
+        $patchResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $patcher)
+        $patchCode = $patchResult.ExitCode
         if ($patchCode -eq 0) {
             Write-Log 'ui patch ensured after update'
         } else {
-            $patchTail = (@($patchOutput | Select-Object -Last 4) -join ' | ').Trim()
+            $patchTail = (@($patchResult.Lines | Select-Object -Last 4) -join ' | ').Trim()
             Write-Log "ui patch failed (exit $patchCode): $patchTail" 'WARN'
         }
     }
