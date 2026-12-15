@@ -46,8 +46,8 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
 - 已知良好快照：`snapshots/20261214-052544-0.3.0-rc.1.json`（DSH rc.1 × 4 仓库 HEAD）。
-- 第三方插件现状：dsh-cost-meter 1.9.112（registry，engines 精确锁已知版本，**每个新的 DSH 版本都要核对范围/有无新版**）；
-  dshmarket 1.88.1（peer 含 `^0.3.0-alpha.1`，用户禁用）。
+- 第三方插件现状（2026-12-15 更新）：dsh-cost-meter **1.9.117**（registry；`engines.dsh: "*"`，已不再精确锁版本）；
+  dshmarket **1.88.2**（peer 含 `^0.3.0-alpha.1`，用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
 - 自制插件版本：peak-valley 1.2.5、reportkit 0.8.1、compaction 1.0.0。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
@@ -131,6 +131,9 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 - **junction 链**：profile 的 `node_modules\@local\*` 也是 junction，指向旧路径 → 旧路径 junction → 新根（链式解析正常）。
 - **verify-launcher 曾硬编码旧 UI 锚点**（`rightbar:null`）导致误报 FAIL → 已改；锚点同时写在两处，见铁律 4。
 - **cost-meter 精确锁**：历史上每次 DSH 升版都拒载（alpha.1→rc.1 时 1.9.110 被拒，升 1.9.111/112 才过）。下一个 RC 发布时闸门大概率会拦下并排队，属正常流程。
+- **闸门评估器曾漏 `includePrerelease`（2026-12-15 修复）**：cost-meter 1.9.117 的 `engines.dsh: "*"` 在普通 semver 下不接受预发布目标（0.3.0-rc.2），闸门因此 false-block；
+  DSH loader 的 `satisfies()` 用的是 `semver.satisfies(version, range, { includePrerelease: true })`（见 `dsh-app-boot`）。
+  评估器已对齐，并有回归测试 `launcher\check-engines.test.mjs`（12 个用例）。**改闸门判定前先跑它**；不再用普通 semver 语义。
 - **compaction 生成器**：写代码时的 `!includes` 反写曾让 5 个 preset 全部报错——自检/生成器报错时先读源码；生成器对结构变化 fail-closed。
 - **`relocate.pending` 旧标志**已在迁移完成后删除；`relocation.log` 可留作历史。
 - **dshmarket**：用户长期禁用，闸门 `ignore`；不要因为"兼容了"就擅自启用。
