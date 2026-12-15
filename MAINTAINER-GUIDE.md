@@ -45,6 +45,7 @@
   -> npm install -g @deepseek-ai/dsh@next
   -> patch-dsh-ui.ps1                  （重新应用窄屏侧边栏补丁）
   -> node build-preset-patch.mjs       （重建压缩后端的 preset 补丁，见 6.4）
+  -> update-plugins.ps1                （registry 插件升级：dsh-cost-meter / dshmarket，见 6.6）
 ```
 
 另外，启动器窗口关闭后也会触发一次同样的检查。
@@ -70,6 +71,10 @@
 | `compat-gate.ps1` | 更新前兼容性闸门：按策略拦下会拒载插件的目标版本 | 高 |
 | `check-engines.mjs` | 闸门评估器：按 Loader 规则判定 engines.dsh / peer 范围 | 中 |
 | `compat-policy.json` | 每个插件的闸门策略：block / allow-disable / ignore | 中 |
+| `update-plugins.ps1` | 升级 registry 安装的 profile 插件（`dsh plugin add`），带备份/回滚 | 高 |
+| `plan-plugin-updates.mjs` | 插件更新规划：npm latest vs installed + loader 规则兼容判定 | 中 |
+| `plugin-update-policy.json` | 哪些 registry 插件允许自动升级（`auto`） | 中 |
+| `check-engines.test.mjs` | 闸门评估器回归测试（12 用例，`node check-engines.test.mjs`） | 低 |
 | `MAINTAINER-GUIDE.md` | 本文件 | 低 |
 | `verify-launcher.ps1` | 只读兼容性自检 | 低 |
 
@@ -347,6 +352,43 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion 0.4.0 -R
 powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标版本> -ReportOnly
 ```
 
+### 6.6 registry 插件自动更新
+
+`dsh-cost-meter`、`dshmarket` 这类 npm registry 插件不随 DSH 本体走，但也要更新。
+更新器在**没有 DSH 运行**时顺带升级它们（与 DSH 更新同一窗口；当日本身已是
+latest 时也会检查），期间仍持有 `update.lock`，新启动的 launcher 会等待。
+
+流程（`update-dsh.ps1` → `update-plugins.ps1`）：
+
+1. `plan-plugin-updates.mjs`：对 `plugin-update-policy.json` 里 `auto` 的插件
+   查 `npm view <name>@latest version`，与 `node_modules` 里已安装版本比较；
+   有新版本时取**候选版本的完整 manifest**（注意：`npm view pkg engines peerDependencies --json`
+   在包没有 engines 时只回 peer 本身，不能用；必须 `npm view pkg@ver --json`），
+   按 loader 规则判兼容（`engines.dsh` 优先；否则所有 `@deepseek-ai/dsh*` peer；
+   `includePrerelease: true`）。
+2. 兼容 → 先备份 profile 的 `package.json` / `pnpm-lock.yaml` / `pnpm-workspace.yaml`，
+   再 `dsh plugin --profile web add <plugin>@<ver> --save-exact`（与 plugin_manager
+   同一个 pnpm 入口）；失败则还原三个文件并 `dsh plugin ... install --frozen-lockfile` 恢复。
+3. **不改启用状态**：只改依赖版本与 lock；`dsh.profile.bundles` 保持原样（dshmarket
+   继续 disabled、dsh-cost-meter 继续 enabled）。
+4. 不兼容的新版 → 记 WARN 跳过、不安装（等上游或我适配）。
+5. 日志（`update.log`）以 `plugin update:` 开头：`plugin dsh-cost-meter updated 1.9.117 -> 1.9.118`
+   / `... is up to date (x)` / `... latest x is not compatible with DSH y [...]; skipped`。
+   DSH 在运行时会写 `plugin updates deferred: DSH server is running (PID …)`（exit 0）。
+
+策略：`plugin-update-policy.json` 的 `plugins` 对象，值为 `auto` 才自动升级；
+新装第三方插件默认不列即不自动动。`-ReportOnly` 仅打印计划（`-CheckOnly` 会带上）。
+只作用于有版本号的 registry 依赖（`link:`/`file:`/git 跳过）。
+
+演练（不动真 profile，用隔离 DSH_HOME）：
+
+```powershell
+$env:DSH_HOME = "$env:TEMP\dsh-update-test-home"
+dsh plugin --profile test add dshmarket@1.88.1 --save-exact
+powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\test" -DshVersion 0.3.0-rc.2
+# 预期：plugin dshmarket: updating 1.88.1 -> 1.88.2 / updated ...
+```
+
 ---
 
 ## 7. 冒烟测试清单
@@ -377,6 +419,8 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 - [ ] `verify-launcher.ps1` 的 compaction 三项全 PASS。
 - [ ] `verify-launcher.ps1` 的 compat gate 三项全 PASS，且无 pending decision。
 - [ ] 闸门演练：`compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly` 报 BLOCKED 且不写文件。
+- [ ] `verify-launcher.ps1` 的 plugin update files/policy 与 engines evaluator tests 全 PASS。
+- [ ] `update-plugins.ps1 -ReportOnly` 列出各 registry 插件版本（up to date 或 available）。
 
 ---
 
@@ -439,6 +483,7 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 | 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 更新器错误诊断修复：原生命令统一走 `Invoke-NativeCapture`（PS 5.1 下 stderr 不再提前终止，npm ETARGET 的 notarget 细节可入日志）；失败日志带耗时；CheckOnly 冒烟通过 | 通过 |
 | 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 关窗后立即重开的 EBUSY 竞态防护：updater 安装期间写 `update.lock`（pid+startedAt），`launcher.cjs` 启动时若锁存活则每秒轮询等其消失（上限 5 分钟，15 分钟以上或 pid 已死的锁视为陈旧并忽略） | 通过（单测） |
 | 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | 闸门评估器对齐 loader 语义：`semver.satisfies(..., { includePrerelease: true })`（`*` 接受 0.3.0-rc.2，修复对 cost-meter 1.9.117 的 false-block）；peer 的 `workspace:*`/`workspace:^`/`workspace:~` 按运行版本处理；新增回归测试 `check-engines.test.mjs` | 通过（12 用例） |
+| 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | registry 插件自动更新接入 updater：`update-plugins.ps1` + `plan-plugin-updates.mjs` + `plugin-update-policy.json`（dsh-cost-meter / dshmarket = auto）；`dsh plugin add --save-exact` 安装、备份+回滚、保持启用状态；隔离 DSH_HOME 实测 dshmarket 1.88.1→1.88.2，bundles 未被改 | 通过 |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

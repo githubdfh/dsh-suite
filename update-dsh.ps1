@@ -211,6 +211,29 @@ function Sync-CompactionPreset {
     }
 }
 
+# Upgrade the registry-installed profile plugins (plugin-update-policy.json:
+# dsh-cost-meter, dshmarket) through the documented `dsh plugin add` pnpm path.
+# update-plugins.ps1 plans against $DshVersion with the loader's own semver
+# rule, skips incompatible candidates, and preserves each plugin's
+# enabled/disabled choice. Only call while no DSH server is running — the
+# caller holds update.lock around it, so a launcher started meanwhile waits.
+function Update-RegistryPlugins {
+    param(
+        [string]$DshVersion,
+        [string]$ProfileDir,
+        [switch]$ReportOnly
+    )
+    $pluginUpdater = Join-Path $PSScriptRoot 'update-plugins.ps1'
+    if (-not (Test-Path -LiteralPath $pluginUpdater)) { return }
+    $pluginArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $pluginUpdater, '-ProfileDir', $ProfileDir, '-DshVersion', $DshVersion)
+    if ($ReportOnly) { $pluginArgs += '-ReportOnly' }
+    $pluginResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList $pluginArgs
+    foreach ($line in @($pluginResult.Lines)) {
+        if ("$line".Trim()) { Write-Log "plugin update: $line" }
+    }
+    if ($pluginResult.ExitCode -ne 0) { Write-Log "plugin update step exited $($pluginResult.ExitCode)" 'WARN' }
+}
+
 $logDir = Split-Path -Parent $script:LogPath
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -288,12 +311,18 @@ try {
 
     Write-Log "check: installed=$current channel=$Channel available=$latest"
 
-    if ((Compare-SemVer $current $latest) -ge 0) {
+    $dshUpdateAvailable = (Compare-SemVer $current $latest) -lt 0
+    $profileDir = Join-Path $env:USERPROFILE '.dsh\profiles\web'
+
+    if (-not $dshUpdateAvailable) {
         Write-Log 'already up to date; nothing to do'
         # Covers manual npm updates done outside this script: the installed
         # version changed but no update hook ran. CheckOnly only reports.
         Sync-CompactionPreset -InstalledVersion $current -DshRoot (Join-Path $npmRoot '@deepseek-ai\dsh') -ReportOnly:$CheckOnly
-        exit 0
+        if ($CheckOnly) {
+            Update-RegistryPlugins -DshVersion $current -ProfileDir $profileDir -ReportOnly
+            exit 0
+        }
     }
 
     if ($CheckOnly) {
@@ -303,6 +332,7 @@ try {
             $gateDry = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest, '-ReportOnly')
             foreach ($line in @($gateDry.Lines)) { if ("$line".Trim()) { Write-Log "compat gate (dry): $line" } }
         }
+        Update-RegistryPlugins -DshVersion $latest -ProfileDir $profileDir -ReportOnly
         exit 3
     }
 
@@ -330,10 +360,17 @@ try {
     )
     if ($running.Count -gt 0) {
         $pids = ($running | ForEach-Object { $_.ProcessId }) -join ', '
+        if (-not $dshUpdateAvailable) {
+            # DSH itself is up to date; only plugin updates would have run.
+            # Keep the historic up-to-date exit code (0) and say why it was skipped.
+            Write-Log "plugin updates deferred: DSH server is running (PID $pids); close all DSH windows and retry"
+            exit 0
+        }
         Write-Log "update deferred: DSH server is running (PID $pids); close all DSH windows and retry" 'WARN'
         exit 2
     }
 
+    if ($dshUpdateAvailable) {
     # Compatibility gate: hold the update when a block-policy plugin would be
     # refused by the target version; the daily compat check assesses and the
     # user approves fixes before the next trigger proceeds.
@@ -384,6 +421,14 @@ try {
     # The compaction preset patch copies the shipped preset lists verbatim;
     # rebuild it against the new installation before the next DSH start.
     Sync-CompactionPreset -InstalledVersion $installed -DshRoot (Join-Path $npmRoot '@deepseek-ai\dsh') -Force
+    }
+
+    # Plugin updates: registry-installed plugins (plugin-update-policy.json)
+    # move to their latest compatible npm version. Runs after a DSH update and
+    # on up-to-date checks, always with no DSH server running and while we hold
+    # update.lock, so a launcher started meanwhile waits for it.
+    $effectiveVersion = if ($dshUpdateAvailable) { (Get-Content -Raw -LiteralPath $packagePath | ConvertFrom-Json).version } else { $current }
+    Update-RegistryPlugins -DshVersion $effectiveVersion -ProfileDir $profileDir
 
     exit 0
 } catch {

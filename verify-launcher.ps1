@@ -364,6 +364,43 @@ if (-not (Test-Path -LiteralPath $gateScript) -or -not (Test-Path -LiteralPath $
     }
 }
 
+# 8d. plugin update automation (registry plugins upgraded by the updater when DSH is closed)
+$pluginUpdater = Join-Path $dir 'update-plugins.ps1'
+$pluginPlanner = Join-Path $dir 'plan-plugin-updates.mjs'
+$pluginPolicy = Join-Path $dir 'plugin-update-policy.json'
+if (-not (Test-Path -LiteralPath $pluginUpdater) -or -not (Test-Path -LiteralPath $pluginPlanner)) {
+    Add-Result 'plugin update files' 'WARN' 'update-plugins.ps1 / plan-plugin-updates.mjs missing (optional feature)'
+} else {
+    Add-Result 'plugin update files' 'PASS' 'update-plugins.ps1 + plan-plugin-updates.mjs present'
+    if (Test-Path -LiteralPath $pluginPolicy) {
+        try {
+            $pp = Get-Content -Raw -LiteralPath $pluginPolicy -Encoding UTF8 | ConvertFrom-Json
+            $auto = @($pp.plugins.PSObject.Properties | Where-Object { $_.Value -eq 'auto' } | ForEach-Object { $_.Name })
+            if ($auto.Count -gt 0) {
+                Add-Result 'plugin update policy' 'PASS' ("auto: " + ($auto -join ', '))
+            } else {
+                Add-Result 'plugin update policy' 'WARN' 'no plugin listed as auto'
+            }
+        } catch {
+            Add-Result 'plugin update policy' 'FAIL' 'plugin-update-policy.json unreadable'
+        }
+    } else {
+        Add-Result 'plugin update policy' 'WARN' 'plugin-update-policy.json missing; plugin updates off'
+    }
+    # Regression tests for the loader-faithful semver evaluation used by the gate/planner.
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        $etest = Join-Path $dir 'check-engines.test.mjs'
+        if (Test-Path -LiteralPath $etest) {
+            & node $etest *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Add-Result 'engines evaluator tests' 'PASS' 'check-engines.test.mjs'
+            } else {
+                Add-Result 'engines evaluator tests' 'FAIL' 'check-engines.test.mjs failed'
+            }
+        }
+    }
+}
+
 # 9. scheduled task
 $taskOutput = schtasks /Query /TN "DSH Harness Auto Update" 2>&1
 if ($LASTEXITCODE -eq 0) {
