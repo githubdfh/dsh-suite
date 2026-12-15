@@ -1,0 +1,34 @@
+﻿{
+    "takenAt":  "2026-12-15 21:35:17",
+    "label":  "plugin auto-update step integrated",
+    "dshVersion":  "0.3.0-rc.2",
+    "compactionStamp":  "0.3.0-rc.2",
+    "components":  [
+                       {
+                           "id":  "launcher",
+                           "branch":  "master",
+                           "head":  "3e5ce159494ff69f5407057384b39c06145e60de",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "compaction",
+                           "branch":  "master",
+                           "head":  "72817a25c99c5c4bc4cf80db422003159dfc68bf",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "peak-valley",
+                           "branch":  "master",
+                           "head":  "1516c4e65f0fbba9d7e95d4f3a0b759c02766986",
+                           "dirty":  0
+                       },
+                       {
+                           "id":  "reportkit",
+                           "branch":  "master",
+                           "head":  "392ae3666f8c219cb74d9407a95934f70b4b24ba",
+                           "dirty":  0
+                       }
+                   ],
+    "policyHash":  "6D0038B219FD99622C37BFBAB3FB177E344803F2B05B9044F4273B2F0181CE05",
+    "taskXmlHash":  "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
