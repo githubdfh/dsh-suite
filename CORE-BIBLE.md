@@ -9,7 +9,7 @@
 DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，由三部分与一个每日任务组成：
 
 - **launcher**：`wscript → launcher.cjs → dsh web :3081 → Edge 无地址栏窗口`；关窗停服并触发一次更新检查。
-- **update 管线**：next 通道检查更新 → 兼容性闸门 → npm install → UI 锚点补丁 → compaction preset 补丁重建。
+- **update 管线**：next 通道检查更新 → 兼容性闸门 → npm install → UI 锚点补丁 → compaction preset 补丁重建 → registry 插件更新（dsh-cost-meter / dshmarket）。
 - **compaction**：自制压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）。
 - **每日 10:05「插件兼容检查」**：决策循环的评估 + 用户批准环节（DSH schedule，报告发回固定会话）。
 
@@ -54,13 +54,14 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 
 ```
 npm view @deepseek-ai/dsh@<channel> → Compare-SemVer
-  ├─ 已是最新 → 顺带做 compaction 版本戳过期自愈；exit 0
-  ├─ -CheckOnly → 报可用版本 + 闸门干跑（ReportOnly）；exit 3
-  ├─ DSH 在运行（node 进程命令行匹配 dsh\lib\bin.js）→ 延后；exit 2
+  ├─ 已是最新 → compaction 版本戳过期自愈；若无 DSH 运行 → update-plugins.ps1（registry 插件更新）；exit 0
+  ├─ -CheckOnly → 报可用版本 + 闸门干跑 + 插件更新计划（ReportOnly）；exit 3 / 0
+  ├─ DSH 在运行（node 进程命令行匹配 dsh\lib\bin.js）→ 有 DSH 更新时 exit 2；只差插件更新时 log 后 exit 0
   ├─ compat-gate.ps1 -TargetVersion <latest>  → exit 4 = 拦下；exit 2/1 = 闸门自身出错 → 更新延后
   └─ npm install -g @deepseek-ai/dsh@<channel>
        → patch-dsh-ui.ps1（UI 锚点补丁；失败 WARN）
        → build-preset-patch.mjs（compaction preset 重建，强制；失败 WARN）
+       → update-plugins.ps1（dsh plugin add：registry 插件最新兼容版；失败回滚；保持启用状态）
 ```
 
 - **退出码**：0 = 已最新/成功；1 = 错误/闸门出错延后；2 = DSH 运行中延后；3 = CheckOnly 有更新；4 = **兼容性闸门拦下**（`update-blocked.json` 已排队）。
@@ -73,6 +74,7 @@ npm view @deepseek-ai/dsh@<channel> → Compare-SemVer
   `…narrowExpanded:false,rightbar:widths.rightbar` → `true`（**锚点字符串在 patch-dsh-ui.ps1 与 verify-launcher.ps1 各有一份，必须同步改**）。
 - **compaction 补丁**：`build-preset-patch.mjs` 头部写 `# Source DSH version: <ver>`；生成物逐字复制 5 个 preset 的插件列表，只换压缩行；
   自动发现 preset（已知 5 个必须存在）。`已是最新` 时若戳 ≠ 安装版本也会重建；`-CheckOnly` 下只报不写。
+- **registry 插件更新** `update-plugins.ps1`：`plugin-update-policy.json` 里 `auto` 的插件（dsh-cost-meter、dshmarket）由 `plan-plugin-updates.mjs` 查 npm latest 并用 loader 规则验证候选版本 → 兼容才装；通过 `dsh plugin --profile web add <pkg>@<ver> --save-exact`（与 plugin_manager 同一 pnpm 路径）；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**（dshmarket 保持 disabled）。不兼容候选只记 WARN 跳过。只在无 DSH 运行时执行（持有 update.lock）。
 - 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
 
 ## 5. 决策循环（闸门 → 每日检查 → 你批准 → 修复 → 放行）
@@ -134,6 +136,8 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 - **闸门评估器曾漏 `includePrerelease`（2026-12-15 修复）**：cost-meter 1.9.117 的 `engines.dsh: "*"` 在普通 semver 下不接受预发布目标（0.3.0-rc.2），闸门因此 false-block；
   DSH loader 的 `satisfies()` 用的是 `semver.satisfies(version, range, { includePrerelease: true })`（见 `dsh-app-boot`）。
   评估器已对齐，并有回归测试 `launcher\check-engines.test.mjs`（12 个用例）。**改闸门判定前先跑它**；不再用普通 semver 语义。
+- **npm view 多字段的坑**：`npm view pkg engines peerDependencies --json` 在包没有 `engines` 时只返回 peer 对象本身（没有包装层），我们据此误判 dshmarket@1.88.2 兼容 0.4.0。插件更新规划已改成 `npm view pkg@ver --json` 取完整 manifest。
+- **PS 5.1 读 UTF-8 无 BOM 的 package.json**：`Get-Content -Raw` 默认按 ANSI 解码会乱码且 `ConvertFrom-Json` 报错（dshmarket 的 package.json 含中文描述）。脚本里读 JSON 一律加 `-Encoding UTF8`。
 - **compaction 生成器**：写代码时的 `!includes` 反写曾让 5 个 preset 全部报错——自检/生成器报错时先读源码；生成器对结构变化 fail-closed。
 - **`relocate.pending` 旧标志**已在迁移完成后删除；`relocation.log` 可留作历史。
 - **dshmarket**：用户长期禁用，闸门 `ignore`；不要因为"兼容了"就擅自启用。
