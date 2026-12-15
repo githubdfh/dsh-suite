@@ -127,8 +127,9 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 
 ## 9. 坑与教训（本会话踩过的）
 
-- **PS 5.1**：`$PSScriptRoot` 在 param 默认值里为空 → 在脚本体里用 `$MyInvocation`/`$scriptDir` 解析；`$ErrorActionPreference='Stop'` 下 robocopy 后清理失败会抛。
-- **编码**：reportkit 的 `verify.ps1` 是 UTF-8 无 BOM 带中文 → 必须用 `pwsh`（PowerShell 7）跑，`powershell` 5.1 会报 `missing the terminator`。启动器脚本全英文 ASCII，`powershell` 5.1 即可。
+- **引擎是 PowerShell 7（pwsh）**：DSH 自己的工具是 pwsh 7；更新链路现在也统一走 pwsh 7——`update-dsh.vbs` 用 `%ProgramFiles%\PowerShell\7\pwsh.exe` 启动 `update-dsh.ps1`，子脚本用 `$PSHOME\pwsh.exe`（`update-dsh.ps1` 的 `$script:ChildShell`），`verify-launcher.ps1` 按自身引擎选子 shell。日志 `engine: PowerShell 7.x (Core)` 可确认。脚本仍保留 5.1 兼容回退（无 pwsh 时 vbs 退回 powershell.exe）。
+- **PS 5.1 旧坑（仅回退路径可能遇到）**：`$PSScriptRoot` 在 param 默认值里为空 → 在脚本体里用 `$MyInvocation`/`$scriptDir` 解析；`$ErrorActionPreference='Stop'` 下原生命令 stderr 会提前终止（用 `Invoke-NativeCapture`）；`Get-Content -Raw` 默认 ANSI 解码无 BOM UTF-8（读 JSON 加 `-Encoding UTF8`；pwsh 7 默认 UTF-8 无此问题）。
+- **编码**：reportkit 的 `verify.ps1` 是 UTF-8 无 BOM 带中文 → 必须用 `pwsh`（PowerShell 7）跑，`powershell` 5.1 会报 `missing the terminator`。
 - **launcher 目录被锁**：运行中的 `launcher.cjs` 把目录钉为 CWD，Windows 阻止删除/改名 → 迁移需等其退出（关窗钩子/手动）；`relocate.pending` + 更新器是自动完成机制。
 - **junction 链**：profile 的 `node_modules\@local\*` 也是 junction，指向旧路径 → 旧路径 junction → 新根（链式解析正常）。
 - **verify-launcher 曾硬编码旧 UI 锚点**（`rightbar:null`）导致误报 FAIL → 已改；锚点同时写在两处，见铁律 4。
