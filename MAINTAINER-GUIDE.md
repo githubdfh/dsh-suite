@@ -54,6 +54,14 @@
 
 ## 2. 文件地图
 
+运行引擎：**PowerShell 7 (`pwsh.exe`)**。`update-dsh.vbs` 用
+`%ProgramFiles%\PowerShell\7\pwsh.exe` 启动 `update-dsh.ps1`（DSH 自己的工具
+也是 pwsh 7）；`update-dsh.ps1` 内部调用的子脚本（compat-gate / patch-dsh-ui /
+update-plugins / relocate）使用同一引擎的 `$PSHOME\pwsh.exe`；`verify-launcher.ps1`
+同样按自身引擎选择子 shell。脚本仍保留 PS 5.1 兼容（`#Requires -Version 5.1`、
+`Invoke-NativeCapture` 等防护）——只有本机没装 pwsh 时 vbs 才退回 5.1。
+日志里有 `engine: PowerShell <版本> (<Edition>)` 一行可确认当前引擎。
+
 安装目录：
 
 ```text

@@ -67,6 +67,13 @@ $ErrorActionPreference = 'Stop'
 $script:LogPath = [IO.Path]::GetFullPath($LogPath)
 $script:UpdateLockPath = Join-Path $PSScriptRoot 'update.lock'
 $script:UpdateLockOwned = $false
+# Child scripts run in the same engine as this process: pwsh 7 when running
+# under pwsh, powershell.exe only for the legacy 5.1 fallback.
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    $script:ChildShell = Join-Path $PSHOME 'pwsh.exe'
+} else {
+    $script:ChildShell = 'powershell.exe'
+}
 
 function Write-Log {
     param(
@@ -227,7 +234,7 @@ function Update-RegistryPlugins {
     if (-not (Test-Path -LiteralPath $pluginUpdater)) { return }
     $pluginArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $pluginUpdater, '-ProfileDir', $ProfileDir, '-DshVersion', $DshVersion)
     if ($ReportOnly) { $pluginArgs += '-ReportOnly' }
-    $pluginResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList $pluginArgs
+    $pluginResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList $pluginArgs
     foreach ($line in @($pluginResult.Lines)) {
         if ("$line".Trim()) { Write-Log "plugin update: $line" }
     }
@@ -256,6 +263,7 @@ if (-not $mutexOwned) {
 }
 
 $exitCode = 0
+Write-Log ("engine: PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition))")
 try {
     # One-time launcher relocation (consolidated D: layout). The flag is
     # created by the suite migration; the relocate script guards itself
@@ -264,7 +272,7 @@ try {
     if (Test-Path -LiteralPath $relocFlag) {
         $relocScript = '%DSH_WORKSPACE%\dsh\dsh-suite\scripts\relocate-launcher.ps1'
         if (Test-Path -LiteralPath $relocScript) {
-            $relocResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $relocScript, '-WaitSeconds', '15', '-FlagFile', $relocFlag)
+            $relocResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $relocScript, '-WaitSeconds', '15', '-FlagFile', $relocFlag)
             foreach ($line in @($relocResult.Lines)) { if ("$line".Trim()) { Write-Log "relocation: $line" } }
         }
     }
@@ -329,7 +337,7 @@ try {
         Write-Log "update available: $current -> $latest"
         $gateScript = Join-Path $PSScriptRoot 'compat-gate.ps1'
         if (Test-Path -LiteralPath $gateScript) {
-            $gateDry = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest, '-ReportOnly')
+            $gateDry = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest, '-ReportOnly')
             foreach ($line in @($gateDry.Lines)) { if ("$line".Trim()) { Write-Log "compat gate (dry): $line" } }
         }
         Update-RegistryPlugins -DshVersion $latest -ProfileDir $profileDir -ReportOnly
@@ -378,7 +386,7 @@ try {
     if ($SkipGate) {
         Write-Log 'compat gate skipped by request (-SkipGate)' 'WARN'
     } elseif (Test-Path -LiteralPath $gateScript) {
-        $gateResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest)
+        $gateResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest)
         $gateCode = $gateResult.ExitCode
         foreach ($line in @($gateResult.Lines)) { if ("$line".Trim()) { Write-Log "compat gate: $line" } }
         if ($gateCode -eq 4) {
@@ -408,7 +416,7 @@ try {
     # sidebar default-expanded patch before the next DSH window starts.
     $patcher = Join-Path $PSScriptRoot 'patch-dsh-ui.ps1'
     if (Test-Path -LiteralPath $patcher) {
-        $patchResult = Invoke-NativeCapture -FilePath 'powershell.exe' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $patcher)
+        $patchResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $patcher)
         $patchCode = $patchResult.ExitCode
         if ($patchCode -eq 0) {
             Write-Log 'ui patch ensured after update'

@@ -22,6 +22,11 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    $childShell = Join-Path $PSHOME 'pwsh.exe'
+} else {
+    $childShell = 'powershell.exe'
+}
 $pass = 0
 $warn = 0
 $fail = 0
@@ -344,7 +349,7 @@ if (-not (Test-Path -LiteralPath $gateScript) -or -not (Test-Path -LiteralPath $
         }
     }
     if ($installedVersion) {
-        $gateOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $installedVersion -ReportOnly 2>&1
+        $gateOut = & $childShell -NoProfile -ExecutionPolicy Bypass -File $gateScript -TargetVersion $installedVersion -ReportOnly 2>&1
         $gateCode = $LASTEXITCODE
         if ($gateCode -eq 0) {
             Add-Result 'compat gate dry-run' 'PASS' "current version $installedVersion keeps all block-policy plugins loadable"
