@@ -63,7 +63,7 @@ CWD，关窗触发的自动迁移（`scripts/relocate-launcher.ps1` + 更新器
 旧的 `%DSH_WORKSPACE%\dsh\launcher` 与 `...\dsh-compaction-custom` 也留 junction。
 旧的 `launcher` / `compaction` 独立工作副本已删除（历史已在 monorepo 中）。
 现在同根下：`dsh-suite`（含 launcher + compaction）、`dsh-peak-valley`、`reportkit`。
-旧的 %DSH_WORKSPACE%\dsh\launcher 在窗口关闭前仍被运行中的 launcher.cjs 占着（CWD 锁）；关闭后由迁移 watcher 自动删除并换成 junction（也可手动跑 scripts\finish-monorepo-migration.ps1）。
+旧的 `%DSH_WORKSPACE%\dsh\launcher` 在窗口关闭前仍被运行中的 launcher.cjs 占着（CWD 锁）；窗口关闭后，下一次 `launcher.cjs` 启动（或 `update-dsh.ps1` 运行）会自动删除残留副本并换成 junction（`scripts\finish-monorepo-migration.ps1` 可手动做同样的事）。
 
 **快捷方式约定**：桌面快捷方式必须以 `wscript.exe` 为目标、`start-web.vbs`
 为参数（直接以 .vbs 为目标会触发安全提示），图标用 `assets\dsh-whale.ico`。

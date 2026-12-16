@@ -344,6 +344,25 @@ try {
         exit 3
     }
 
+    # 2026-12-16 monorepo migration leftover: the old launcher path could not be
+    # retired while the launcher.cjs started from it was still running. When
+    # this new-location updater finds the path free, delete the stale copy and
+    # leave a junction to the monorepo launcher. Idempotent; a failure is only
+    # logged and retried on the next run / launcher start.
+    $legacyLauncher = '%DSH_WORKSPACE%\dsh\launcher'
+    $monorepoLauncher = '%DSH_WORKSPACE%\dsh\dsh-suite\launcher'
+    if ($PSScriptRoot -ne $legacyLauncher) {
+        $legacyItem = Get-Item -LiteralPath $legacyLauncher -Force -ErrorAction SilentlyContinue
+        if ($legacyItem -and $legacyItem.LinkType -ne 'Junction') {
+            try {
+                Remove-Item -LiteralPath $legacyLauncher -Recurse -Force -ErrorAction Stop
+                New-Item -ItemType Junction -Path $legacyLauncher -Target $monorepoLauncher -ErrorAction Stop | Out-Null
+                Write-Log "monorepo migration finished: $legacyLauncher is now a junction"
+            } catch {
+                Write-Log "monorepo migration cleanup deferred: $($_.Exception.Message)" 'WARN'
+            }
+        }
+    }
     # From here on this run may replace the installation. Hold update.lock so
     # a launcher started during the update waits for us (launcher.cjs reads
     # it before spawning DSH) instead of loading native files mid-install —
