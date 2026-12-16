@@ -1,0 +1,29 @@
+{
+  "takenAt": "2026-12-16 22:42:47",
+  "label": "monorepo migration: launcher + compaction merged into dsh-suite",
+  "dshVersion": "0.3.0-rc.3",
+  "compactionStamp": "0.3.0-rc.3",
+  "monorepoHead": "d651e9d5f3f8c283971e1d4b8f4ffa6c655b48b5",
+  "components": [
+    {
+      "id": "dsh-suite",
+      "branch": "master",
+      "head": "d651e9d5f3f8c283971e1d4b8f4ffa6c655b48b5",
+      "dirty": 0
+    },
+    {
+      "id": "peak-valley",
+      "branch": "master",
+      "head": "1516c4e65f0fbba9d7e95d4f3a0b759c02766986",
+      "dirty": 0
+    },
+    {
+      "id": "reportkit",
+      "branch": "master",
+      "head": "392ae3666f8c219cb74d9407a95934f70b4b24ba",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "153510D37061E5B5404B06F857A627DDCB3D41ADC3887D10A734C227E8159670",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
