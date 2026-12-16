@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Checkpoint compaction",
+    "description": "Keeps user requirements verbatim, a verified-facts list, and the current state when the conversation is compacted, and discards raw tool output instead."
+  }
+}

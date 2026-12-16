@@ -1,0 +1,30 @@
+import { readFileSync } from 'node:fs'
+import YAML from 'file:///%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh/node_modules/yaml/dist/index.js'
+const text = readFileSync('cordis.patch.yml', 'utf8')
+// Validate structure only: neutralise the Loader-only !!js tag, which no plain YAML parser knows.
+const neutral = text.replace(/!!js /g, 'JS_EXPR ')
+const docs = YAML.parse(neutral)
+if (!Array.isArray(docs)) throw new Error('root is not an array')
+const REQUIRED = ['preset-standard', 'preset-chat', 'preset-ptc', 'preset-minimal', 'preset-cordis']
+const entryIds = docs.map(entry => entry.id)
+for (const required of REQUIRED) {
+  if (!entryIds.includes(required)) throw new Error('missing override for ' + required)
+}
+for (const entry of docs) {
+  const id = entry.id
+  const cfg = entry.config
+  if (!id?.startsWith('preset-')) throw new Error('bad id ' + id)
+  if (entry.name !== '@deepseek-ai/dsh-agent-preset') throw new Error(id + ': bad plugin name')
+  if (!Array.isArray(cfg?.plugins)) throw new Error(id + ': plugins is not an array')
+  const group = cfg.plugins.find(p => p.id === 'compaction')
+  if (!group) throw new Error(id + ': no compaction group')
+  if (!group.isolate || group.isolate.compaction !== true) throw new Error(id + ': compaction not isolated')
+  const backend = group.config.find(p => p.id === 'compaction-basic')
+  if (!backend) throw new Error(id + ': no compaction-basic row')
+  if (backend.name !== '@local/dsh-compaction-custom') throw new Error(id + ': backend not retargeted')
+  if (backend.config.thresholdRatio !== 0.55) throw new Error(id + ': threshold missing')
+  if (backend.config.retainRatio !== 0.1) throw new Error(id + ': retain missing')
+  const ids = cfg.plugins.map(p => p.id)
+  console.log(`${id}: plugins=${cfg.plugins.length} order=${cfg.order ?? '-'} unique=${new Set(ids).size === ids.length} group=${group.config.map(p => p.id).join('+')}`)
+}
+console.log('YAML OK')
