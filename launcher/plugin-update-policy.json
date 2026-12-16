@@ -1,0 +1,12 @@
+{
+  "plugins": {
+    "dsh-cost-meter": "auto",
+    "dshmarket": "auto"
+  },
+  "_notes": [
+    "auto = the updater may upgrade this registry plugin when a newer compatible version exists (DSH closed)",
+    "anything not listed here is left alone",
+    "the plugin's enabled/disabled state (dsh.profile.bundles) is never changed by the updater",
+    "compatibility is evaluated with the DSH loader's own rules for the candidate version"
+  ]
+}
