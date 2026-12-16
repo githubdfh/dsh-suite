@@ -2,7 +2,7 @@
 
 > **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
 > 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
-> 最后校准：2026-12-14 · DSH `0.3.0-rc.1` · channel `next`。
+> 最后校准：2026-12-16 · DSH `0.3.0-rc.3` · channel `next`。
 
 ## 1. 这是什么
 
@@ -46,8 +46,8 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
 - 已知良好快照：`snapshots/20261214-052544-0.3.0-rc.1.json`（DSH rc.1 × 4 仓库 HEAD）。
-- 第三方插件现状（2026-12-15 更新）：dsh-cost-meter **1.9.117**（registry；`engines.dsh: "*"`，已不再精确锁版本）；
-  dshmarket **1.88.2**（peer 含 `^0.3.0-alpha.1`，用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
+- 第三方插件现状（2026-12-16）：dsh-cost-meter **1.9.117**（registry；`engines.dsh: "*"`，已不再精确锁版本；npm 已有 1.9.118，待下一次更新触发自动升）；
+  dshmarket **1.88.3**（peer 含 `^0.3.0-alpha.1`，用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
 - 自制插件版本：peak-valley 1.2.5、reportkit 0.8.1、compaction 1.0.0。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）

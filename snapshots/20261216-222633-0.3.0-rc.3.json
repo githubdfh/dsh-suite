@@ -1,0 +1,34 @@
+{
+  "takenAt": "2026-12-16 22:26:33",
+  "label": "0.3.0-rc.3 升级验证通过（自动安装；compaction chat preset 已同步上游）",
+  "dshVersion": "0.3.0-rc.3",
+  "compactionStamp": "0.3.0-rc.3",
+  "components": [
+    {
+      "id": "launcher",
+      "branch": "master",
+      "head": "2bdac9b3efd571b9fc338026ea5e52966c60d333",
+      "dirty": 0
+    },
+    {
+      "id": "compaction",
+      "branch": "master",
+      "head": "4275a31fdd28195b62b46d7586327a75c6acfda5",
+      "dirty": 0
+    },
+    {
+      "id": "peak-valley",
+      "branch": "master",
+      "head": "1516c4e65f0fbba9d7e95d4f3a0b759c02766986",
+      "dirty": 0
+    },
+    {
+      "id": "reportkit",
+      "branch": "master",
+      "head": "392ae3666f8c219cb74d9407a95934f70b4b24ba",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "6D0038B219FD99622C37BFBAB3FB177E344803F2B05B9044F4273B2F0181CE05",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
