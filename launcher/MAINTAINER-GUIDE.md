@@ -4,14 +4,15 @@
 > 本文件描述的是**本机已经打过补丁的实际启动器**，不是上游 GitHub 仓库的原始说明。
 > 维护前先读本文件，再读上游 `README.md` / `AGENTS.md`；冲突时以本文件中的本地约束为准。
 > 整套系统（启动器+自动更新+压缩后端）的全景、机器状态导出与组合快照见
-> umbrella 仓库 `%DSH_WORKSPACE%\其他\dsh-suite`（docs/ARCHITECTURE.md）。
-> 仓库物理位置已合并到 `%DSH_WORKSPACE%\dsh\launcher`（2026-12-14）；本目录
-> 是 junction，所有旧路径继续有效。
+> dsh-suite monorepo `%DSH_WORKSPACE%\dsh\dsh-suite`（docs/ARCHITECTURE.md）。
+> 2026-12-16 起启动器源码并入该仓库的 `launcher\` 子目录（git subtree，原历史保留）。
+> `%LOCALAPPDATA%\DSH Win Quick Launcher` 与旧 `%DSH_WORKSPACE%\dsh\launcher`
+> 都是指向这里的 junction，所有旧路径继续有效。
 > 快捷方式约定：目标必须是 `wscript.exe` + `start-web.vbs` 参数（直接指向
 > .vbs 会弹安全提示），图标用 `assets\dsh-whale.ico`；install.ps1 按此创建。
 
-- 最后验证：2026-12-14
-- 已知可用 DSH：`0.3.0-rc.1`
+- 最后验证：2026-12-16
+- 已知可用 DSH：`0.3.0-rc.3`
 - 已知可用 Node.js：`24.22.3`
 - 固定端口：`3081`
 - 更新通道：`next`

@@ -14,13 +14,19 @@ $launcher = ($suite.components | Where-Object { $_.id -eq 'launcher' }).path
 $comp = ($suite.components | Where-Object { $_.id -eq 'compaction' }).path
 $stamp = (Select-String -LiteralPath (Join-Path $comp 'cordis.patch.yml') -Pattern '^# Source DSH version:\s*(\S+)' | Select-Object -First 1).Matches[0].Groups[1].Value
 
-$components = @()
+$repos = @()
 foreach ($c in $suite.components) {
+    $rr = git -C $c.path rev-parse --show-toplevel 2>$null
+    if ($rr -and ($repos -notcontains $rr)) { $repos += $rr }
+}
+$components = @()
+foreach ($rr in $repos) {
+    $ids = @($suite.components | Where-Object { (git -C $_.path rev-parse --show-toplevel 2>$null) -eq $rr } | ForEach-Object { $_.id })
     $components += [ordered]@{
-        id     = $c.id
-        branch = (git -C $c.path rev-parse --abbrev-ref HEAD 2>$null)
-        head   = (git -C $c.path rev-parse HEAD 2>$null)
-        dirty  = @(git -C $c.path status --porcelain 2>$null).Count
+        id     = if ($ids -contains 'launcher' -and $ids -contains 'compaction') { 'dsh-suite' } else { $ids -join '+' }
+        branch = (git -C $rr rev-parse --abbrev-ref HEAD 2>$null)
+        head   = (git -C $rr rev-parse HEAD 2>$null)
+        dirty  = @(git -C $rr status --porcelain 2>$null).Count
     }
 }
 
@@ -35,6 +41,7 @@ $snap = [ordered]@{
     label           = $Label
     dshVersion      = $installed
     compactionStamp = $stamp
+    monorepoHead    = (git -C $root rev-parse HEAD 2>$null)
     components      = $components
     policyHash      = (Get-FileHash -LiteralPath (Join-Path $launcher 'compat-policy.json') -Algorithm SHA256).Hash
     taskXmlHash     = $taskHash

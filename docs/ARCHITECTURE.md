@@ -33,17 +33,18 @@
 
 ## 2. 组件与部署
 
-**统一物理位置：`%DSH_WORKSPACE%\dsh\`**（2026-12-14 合并）。各仓库独立历史
-不变；旧访问路径用**目录 junction** 指回新位置，因此计划任务、桌面快捷方式、
-profile `link:`、日志路径全部无需改动。
+**统一物理位置：`%DSH_WORKSPACE%\dsh\`**。2026-12-16 起核心是
+**dsh-suite monorepo**：`launcher/` 与 `dsh-compaction-custom/` 是该仓库的子目录
+（git subtree 并入，原提交历史保留）。旧访问路径用**目录 junction** 指回新位置，
+因此计划任务、桌面快捷方式、profile `link:`、日志路径全部无需改动。
 
 | 组件 | 物理位置（仓库） | 稳定访问路径 | 远端 |
 |---|---|---|---|
-| launcher | `%DSH_WORKSPACE%\dsh\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher`（junction） | 无 |
-| compaction | `%DSH_WORKSPACE%\dsh\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom`（junction） | 无 |
+| **dsh-suite（monorepo 根）** | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite`（junction） | GitHub（private） |
+| launcher | `%DSH_WORKSPACE%\dsh\dsh-suite\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher`、`%DSH_WORKSPACE%\dsh\launcher`（junction） | 同 dsh-suite |
+| compaction | `%DSH_WORKSPACE%\dsh\dsh-suite\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom`、`%DSH_WORKSPACE%\dsh\dsh-compaction-custom`（junction） | 同 dsh-suite |
 | peak-valley（相关） | `%DSH_WORKSPACE%\dsh\dsh-peak-valley` | `%DSH_WORKSPACE%\其他\dsh-peak-valley`（junction） | GitHub |
 | reportkit（相关） | `%DSH_WORKSPACE%\dsh\reportkit` | `%DSH_WORKSPACE%\其他\reportkit`（junction） | 无 |
-| **dsh-suite（本仓库）** | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite`（junction） | 无 |
 
 选 `%DSH_WORKSPACE%\dsh` 而不是别处：reportkit 的 verify/sync 脚本按
 “上两级目录 = 工作区”找 `.venv` 与 `_preview`（`%DSH_WORKSPACE%`），这个
@@ -52,12 +53,21 @@ profile `link:`、日志路径全部无需改动。
 **launcher 迁移已完成**（2026-12-14）：运行中的 launcher.cjs 曾把安装目录钉为
 CWD，关窗触发的自动迁移（`scripts/relocate-launcher.ps1` + 更新器
 `relocate.pending` 标志）完成了文件搬运，旧目录残留一个日志文件；随后手动
-合并日志、删除旧目录、建立 junction、清除标志。现在五个仓库物理上全部在
-`%DSH_WORKSPACE%\dsh\` 下，旧路径均为 junction。
+合并日志、删除旧目录、建立 junction、清除标志。
+
+**2026-12-16 monorepo 迁移**：`git subtree add --prefix=launcher <旧仓库> master`、
+`git subtree add --prefix=dsh-compaction-custom <旧仓库> master` 把两个组件并入
+`dsh-suite`（旧提交作为 merge 第二父保留，`git log --graph` 可见）。
+`%LOCALAPPDATA%\DSH Win Quick Launcher` 改指 `dsh-suite\launcher`；
+`%DSH_FINANCE%\dsh-compaction-custom` 改指 `dsh-suite\dsh-compaction-custom`；
+旧的 `%DSH_WORKSPACE%\dsh\launcher` 与 `...\dsh-compaction-custom` 也留 junction。
+旧的 `launcher` / `compaction` 独立工作副本已删除（历史已在 monorepo 中）。
+现在同根下：`dsh-suite`（含 launcher + compaction）、`dsh-peak-valley`、`reportkit`。
 
 **快捷方式约定**：桌面快捷方式必须以 `wscript.exe` 为目标、`start-web.vbs`
 为参数（直接以 .vbs 为目标会触发安全提示），图标用 `assets\dsh-whale.ico`。
-现有入口：`DSH Web.lnk`（新建）、`Deepseek.lnk`（已修正），均已按此约定设置。
+现有入口：桌面 `DSH Web.lnk`（指向 `dsh-suite\launcher\start-web.vbs`）与
+launcher 目录内的 `start-web - 快捷方式.lnk`。
 
 ## 3. 耦合点（改路径前必读）
 
@@ -85,41 +95,41 @@ CWD，关窗触发的自动迁移（`scripts/relocate-launcher.ps1` + 更新器
 UI 补丁 exit 2、生成器抛错、闸门评估器 exit 2 → 更新延后或补丁缺失，
 日志 WARN + 自检 FAIL + 每日报告三处都会暴露；按启动器指南 §6.3/§6.4 适配。
 
-## 5. Git 方案：为什么是 umbrella 而不是 monorepo
+## 5. Git 方案：monorepo 核心 + 外部 related 仓库
 
-**约束**：launcher 必须住在 `%LOCALAPPDATA%`（任务/快捷方式硬路径）；
-compaction 必须住在 `link:` 指向的目录。两者部署路径都被外部钉死。
+**2026-12-16 迁移**：`dsh-suite` 成为核心 monorepo，`launcher/` 与
+`dsh-compaction-custom/` 用 `git subtree add --prefix=... <旧仓库> master` 并入
+（原提交历史作为 merge 第二父保留，`git log --graph` 可见）。
 
-**采用**：各组件保留独立仓库（独立历史、独立回滚、各自贴近部署点），
-本 umbrella 仓库提供：
-- `suite.json`：组件/路径/耦合点的单一事实来源
-- `machine-state/`：导出**没有任何组件仓库拥有**的机器状态
-  （计划任务 XML、profile 清单、每日任务 prompt 参考副本）。**仅本地：已 gitignore**
-  （含 Windows SID、个人模型配置、本机路径），不入公开仓库
-- `scripts/`：status 总览 / verify-all 跨组件验证 / snapshot 组合快照 /
-  export-machine-state 状态导出
-- `snapshots/`：**已知良好组合**（DSH 版本 × 各仓库 HEAD × 策略/任务哈希）。
-  跨仓库回滚 = 按快照把各仓库 checkout 到记录的 HEAD，再恢复机器状态。
+**为什么改主意**：原先把"各组件独立仓库"当作优点，但实际使用里这几块几乎总是一起改：
+- 一次升级要同时改闸门/更新器（launcher）、compaction 生成物、CORE-BIBLE 与快照，
+  分仓库时一个主题要拆 2–4 个 commit；
+- 每次 DSH 升级后 updater 重新生成 compaction 的 `cordis.patch.yml`，独立仓库下会
+  留一个未提交文件让 `verify-all` 报 WARN，得再跑去 compaction 仓库单独提交；
+- 所谓"跨仓库组合回滚"要靠 snapshot 记 4 个 HEAD 再逐个 checkout；monorepo 下
+  只需 `git checkout <commit>`；
+- 规模小（合计 14 个原提交 / 0.2MB 左右）、单机单人单部署目标——独立历史的收益
+  抵不上这些摩擦。
 
-**不采用 monorepo 的原因**：合并后要么移动部署点（改任务/快捷方式/profile
-link，牵一发动全身），要么用 junction 把安装目录指回仓库（备份/同步工具易
-破坏 junction，Node realpath 与 git 行为叠加排障成本高）。两组件生命周期
-也不同：launcher 跟 DSH 客户端 bundle 锚点走，compaction 跟 preset 结构走。
+**边界**：`peak-valley`（有公开 GitHub 仓库）与 `reportkit`（独立 Python 产品）
+**不在 monorepo 里**。`suite.json` 的 `related` 组件照旧登记，每日兼容检查照旧覆盖。
 
-**不采用 submodule 的原因**：纯本地、无远端可 pin，submodule 只带来
-detached-HEAD 与双重提交摩擦；snapshot 用更简单的方式达到同样的
-“组合固定”效果。
+**部署路径不变**：`%LOCALAPPDATA%\DSH Win Quick Launcher` 与
+`%DSH_FINANCE%\dsh-compaction-custom` 都是指向仓库子目录的 junction
+（`dsh-suite\launcher`、`dsh-suite\dsh-compaction-custom`）；旧的
+`%DSH_WORKSPACE%\dsh\launcher`、`...\dsh-compaction-custom` 也留了 junction。
+备份以 `dsh-suite` 仓库为准，不要单独备份旧路径（会重复或断链）。
 
-**“放到同一位置”已用 junction  shim 实现**（2026-12-14）：物理文件全部在
-`%DSH_WORKSPACE%\dsh\` 下，旧路径只是目录指针。这保留了独立历史与部署
-稳定性，代价是 junction 对备份/同步工具透明性差——备份时以新根为准，
-不要单独备份旧路径（会重复或断链）。
+**保留的工具**：`suite.json`（组件/路径/耦合点）、`machine-state/`（gitignored 本地
+导出）、`scripts/`（status / verify-all / snapshot / export-machine-state）、
+`snapshots/`（记 DSH 版本 + `monorepoHead` + related 仓库 HEAD + 策略/任务哈希）。
 
-**若将来真要单一历史**：monorepo + junction 可行（仓库放
-`%DSH_WORKSPACE%\dsh-suite`，junction 指回安装目录，profile link 改指仓库），
-代价是上面那些 fragile 点；届时用 `git subtree` 保留两段历史再合并。
-现在物理已同根，若哪天想合并历史，只需把各仓库 `git subtree add` 进一个
-新 monorepo，junction 层可以原样保留。
+**不采用 submodule**：纯本地、无远端可 pin，detached-HEAD 与双重提交摩擦换不来收益。
+
+**历史查阅**：subtree 合并后旧提交可从合并提交第二父到达（`git log --graph`），
+但按新路径做 path-limited `git log` 只会显示合并提交（git 的 history
+simplification 不跨这种布局做 rename 追踪）；要看细节用 `git log --graph` 或
+`git show <旧 sha>`（旧 sha 仍可达）。
 
 ## 6. 日常命令
 

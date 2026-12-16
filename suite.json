@@ -1,16 +1,19 @@
 {
   "name": "dsh-suite",
-  "description": "Umbrella repo for the machine-local DSH adaptation layer: launcher + auto-update pipeline + compaction backend. Components stay in their own repos at their required deploy paths; this repo owns the cross-component view, machine-state exports, and known-good snapshots.",
+  "description": "Monorepo for the machine-local DSH adaptation layer: launcher + auto-update pipeline + compaction backend, plus the suite tooling. launcher/ and dsh-compaction-custom/ live in this repo (merged with git subtree, history preserved); related plugins (peak-valley, reportkit) stay in their own repos and are only tracked here.",
   "consolidatedRoot": "%DSH_WORKSPACE%/dsh",
-  "layoutNote": "All component repos physically live under consolidatedRoot (one D: location). Old access paths remain valid through directory junctions, so the scheduled task, desktop shortcut, profile link: specs, and log paths need no changes. component.path is the stable access path; realPath is the physical location.",
+  "monorepo": true,
+  "layoutNote": "Core components live inside this repo: launcher/ and dsh-compaction-custom/. Deploy paths are directory junctions into those subdirectories so the scheduled task, desktop shortcuts, profile link: specs, and log defaults keep working. component.path is the in-repo canonical path; accessPath is the stable junction path used by external consumers.",
   "junctions": {
-    "%DSH_FINANCE%/dsh-compaction-custom": "%DSH_WORKSPACE%/dsh/dsh-compaction-custom",
+    "%DSH_FINANCE%/dsh-compaction-custom": "%DSH_WORKSPACE%/dsh/dsh-suite/dsh-compaction-custom",
+    "%DSH_WORKSPACE%/dsh/dsh-compaction-custom": "%DSH_WORKSPACE%/dsh/dsh-suite/dsh-compaction-custom",
     "%DSH_WORKSPACE%/其他/dsh-peak-valley": "%DSH_WORKSPACE%/dsh/dsh-peak-valley",
     "%DSH_WORKSPACE%/其他/reportkit": "%DSH_WORKSPACE%/dsh/reportkit",
     "%DSH_WORKSPACE%/其他/dsh-suite": "%DSH_WORKSPACE%/dsh/dsh-suite",
-    "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher": "%DSH_WORKSPACE%/dsh/launcher"
+    "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher",
+    "%DSH_WORKSPACE%/dsh/launcher": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher"
   },
-  "relocationCompleted": "2026-12-14: launcher moved to %DSH_WORKSPACE%/dsh/launcher; old %LOCALAPPDATA% path is a junction; relocate.pending removed",
+  "relocationCompleted": "2026-12-16: launcher + compaction merged into the dsh-suite monorepo with git subtree (both histories kept). Old physical paths now junction into dsh-suite/launcher and dsh-suite/dsh-compaction-custom. 2026-12-14: all repos moved under %DSH_WORKSPACE%/dsh.",
   "dshRoot": "%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh",
   "profileDir": "%USERPROFILE%/.dsh/profiles/web",
   "dailyScheduleId": "schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11",
@@ -20,21 +23,23 @@
   "components": [
     {
       "id": "launcher",
-      "path": "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher",
-      "realPath": "%DSH_WORKSPACE%/dsh/launcher",
+      "path": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher",
+      "accessPath": "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher (junction)",
+      "inMonorepo": true,
       "repo": "self",
       "remote": null,
-      "role": "Desktop launcher (hidden Edge app window), auto-update pipeline (channel/gate/UI patch/compaction sync), compatibility self-check",
-      "deploy": "Repo lives at realPath; the path field is a junction kept for the scheduled task, shortcuts, and log defaults. Desktop shortcuts must target wscript.exe with start-web.vbs as argument (direct .vbs targets trigger a security prompt); icon: assets/dsh-whale.ico."
+      "role": "Desktop launcher (hidden Edge app window), auto-update pipeline (channel/gate/UI patch/compaction sync/plugin updates), compatibility self-check",
+      "deploy": "Lives in this repo at launcher/; %LOCALAPPDATA%\\DSH Win Quick Launcher and the old %DSH_WORKSPACE%\\dsh\\launcher path are junctions to it (scheduled task, shortcuts, log defaults). Desktop shortcuts must target wscript.exe with start-web.vbs as argument (direct .vbs targets trigger a security prompt); icon: assets/dsh-whale.ico."
     },
     {
       "id": "compaction",
-      "path": "%DSH_WORKSPACE%/dsh/dsh-compaction-custom",
+      "path": "%DSH_WORKSPACE%/dsh/dsh-suite/dsh-compaction-custom",
       "accessPath": "%DSH_FINANCE%/dsh-compaction-custom (junction)",
+      "inMonorepo": true,
       "repo": "self",
       "remote": null,
       "role": "Checkpoint compaction backend (summarize override) + generated preset patch + generator/checker",
-      "deploy": "profile link: dependency points here; cordis.patch.yml is generated against the installed DSH presets"
+      "deploy": "Lives in this repo at dsh-compaction-custom/; profile link: dependency still points at %DSH_FINANCE%\\dsh-compaction-custom (junction). cordis.patch.yml is generated against the installed DSH presets"
     },
     {
       "id": "peak-valley",
@@ -58,13 +63,13 @@
     }
   ],
   "couplings": [
-    "update-dsh.ps1 -CompactionDir default -> compaction path",
+    "update-dsh.ps1 -CompactionDir default -> %DSH_FINANCE%/dsh-compaction-custom (junction -> dsh-suite/dsh-compaction-custom)",
     "compaction build-preset-patch.mjs default DSH_ROOT / argv override -> dshRoot",
     "compaction check-patch.mjs YAML import -> dshRoot/node_modules/yaml",
     "compat-gate.ps1 -ProfileDir default -> profileDir",
     "check-engines.mjs semver import -> dshRoot/node_modules/semver",
     "profile package.json link: specs -> component paths",
-    "scheduled task -> update-dsh.vbs (-Channel next) -> update-dsh.ps1",
+    "scheduled task -> %LOCALAPPDATA%/DSH Win Quick Launcher/update-dsh.vbs -> launcher/update-dsh.ps1 (dsh-suite monorepo)",
     "daily schedule (dailyScheduleId) reads update-blocked.json / state.json and drives the assess-fix-clear loop"
   ]
 }

@@ -7,6 +7,11 @@ $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $suite = Get-Suite -Root $root
 $launcher = ($suite.components | Where-Object { $_.id -eq 'launcher' }).path
 $comp = ($suite.components | Where-Object { $_.id -eq 'compaction' }).path
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    $childShell = Join-Path $PSHOME 'pwsh.exe'
+} else {
+    $childShell = 'powershell.exe'
+}
 
 function Section([string]$Title) { Write-Host ''; Write-Host "=== $Title ===" }
 
@@ -20,16 +25,27 @@ Write-Host "channel:   $channel"
 $tags = npm view '@deepseek-ai/dsh' dist-tags --json 2>$null | ConvertFrom-Json
 Write-Host "dist-tags: latest=$($tags.latest) next=$($tags.next) alpha=$($tags.alpha)"
 
-Section 'Component repos'
+Section 'Repositories'
+$repos = @()
 foreach ($c in $suite.components) {
-    $head = git -C $c.path log -1 --format='%h %s' 2>$null
-    $branch = git -C $c.path rev-parse --abbrev-ref HEAD 2>$null
-    $dirty = @(git -C $c.path status --porcelain 2>$null).Count
+    $rr = git -C $c.path rev-parse --show-toplevel 2>$null
+    if ($rr -and ($repos -notcontains $rr)) { $repos += $rr }
+}
+foreach ($rr in $repos) {
+    $head = git -C $rr log -1 --format='%h %s' 2>$null
+    $branch = git -C $rr rev-parse --abbrev-ref HEAD 2>$null
+    $dirty = @(git -C $rr status --porcelain 2>$null).Count
+    $ids = @($suite.components | Where-Object { (git -C $_.path rev-parse --show-toplevel 2>$null) -eq $rr } | ForEach-Object { $_.id })
+    $label = if ($ids -contains 'launcher' -and $ids -contains 'compaction') { 'dsh-suite (monorepo)' } else { $ids -join '+' }
+    Write-Host ("{0} {1} @ {2}  dirty={3}" -f $label, $branch, $head, $dirty)
+    Write-Host ("             {0}" -f $rr)
+}
+
+Section 'Component paths'
+foreach ($c in $suite.components) {
     $tag = if ($c.related) { ' (related)' } else { '' }
-    Write-Host ("{0,-12} {1} @ {2}  dirty={3}{4}" -f $c.id, $branch, $head, $dirty, $tag)
-    Write-Host ("             {0}" -f $c.path)
+    Write-Host ("{0,-12}{1} -> {2}" -f $c.id, $tag, $c.path)
     if ($c.accessPath) { Write-Host ("             access via junction: {0}" -f $c.accessPath) }
-    if ($c.realPath) { Write-Host ("             real: {0}" -f $c.realPath) }
 }
 
 Section 'Consolidated layout'
@@ -40,7 +56,7 @@ if ($suite.pendingRelocation) {
 
 Section 'Compatibility gate'
 $gate = Join-Path $launcher 'compat-gate.ps1'
-$null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $gate -TargetVersion $installed -ReportOnly 2>&1
+$null = & $childShell -NoProfile -ExecutionPolicy Bypass -File $gate -TargetVersion $installed -ReportOnly 2>&1
 Write-Host "gate dry-run vs installed ${installed}: exit $LASTEXITCODE (0=clear 4=would-block 2=error)"
 $decision = Join-Path $launcher 'update-blocked.json'
 if (Test-Path -LiteralPath $decision) {

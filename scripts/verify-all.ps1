@@ -10,6 +10,11 @@ $launcher = ($suite.components | Where-Object { $_.id -eq 'launcher' }).path
 $comp = ($suite.components | Where-Object { $_.id -eq 'compaction' }).path
 $fail = 0
 $warn = 0
+if ($PSVersionTable.PSEdition -eq 'Core') {
+    $childShell = Join-Path $PSHOME 'pwsh.exe'
+} else {
+    $childShell = 'powershell.exe'
+}
 
 function Report([string]$Name, [string]$State, [string]$Detail) {
     Write-Host "[$State] $Name - $Detail"
@@ -18,7 +23,7 @@ function Report([string]$Name, [string]$State, [string]$Detail) {
 }
 
 # 1. launcher self-check (includes UI anchors, compaction freshness, gate health)
-$vl = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'verify-launcher.ps1') -Channel next 2>&1
+$vl = & $childShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'verify-launcher.ps1') -Channel next 2>&1
 $summary = @($vl) | Select-String -Pattern '^summary:' | Select-Object -Last 1
 if ($LASTEXITCODE -eq 0) {
     Report 'verify-launcher' 'PASS' $summary.Line
@@ -37,16 +42,25 @@ if ($code -eq 0) { Report 'check-patch.mjs' 'PASS' 'YAML OK' } else { Report 'ch
 # 3. gate dry-run against the installed version
 $dshPkg = Join-Path $suite.dshRoot 'package.json'
 $installed = (Get-Content -Raw -LiteralPath $dshPkg | ConvertFrom-Json).version
-$null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'compat-gate.ps1') -TargetVersion $installed -ReportOnly 2>&1
+$null = & $childShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'compat-gate.ps1') -TargetVersion $installed -ReportOnly 2>&1
 if ($LASTEXITCODE -eq 0) { Report 'gate dry-run' 'PASS' "clear for $installed" } else { Report 'gate dry-run' 'FAIL' "exit $LASTEXITCODE" }
 
-# 4. repo cleanliness (uncommitted work is a WARN, not a FAIL)
+# 4. repo cleanliness (uncommitted work is a WARN, not a FAIL).
+#    launcher + compaction now share the dsh-suite repo, so dedupe by repo root
+#    instead of reporting the same working tree once per component.
+$repos = @()
 foreach ($c in $suite.components) {
-    $dirty = @(git -C $c.path status --porcelain 2>$null)
+    $rr = git -C $c.path rev-parse --show-toplevel 2>$null
+    if ($rr -and ($repos -notcontains $rr)) { $repos += $rr }
+}
+foreach ($rr in $repos) {
+    $ids = @($suite.components | Where-Object { (git -C $_.path rev-parse --show-toplevel 2>$null) -eq $rr } | ForEach-Object { $_.id })
+    $label = if ($ids -contains 'launcher' -and $ids -contains 'compaction') { 'dsh-suite (monorepo)' } else { $ids -join '+' }
+    $dirty = @(git -C $rr status --porcelain 2>$null)
     if ($dirty.Count -eq 0) {
-        Report "repo $($c.id)" 'PASS' (git -C $c.path log -1 --format='%h %s' 2>$null)
+        Report "repo $label" 'PASS' (git -C $rr log -1 --format='%h %s' 2>$null)
     } else {
-        Report "repo $($c.id)" 'WARN' "$($dirty.Count) uncommitted change(s)"
+        Report "repo $label" 'WARN' "$($dirty.Count) uncommitted change(s)"
     }
 }
 

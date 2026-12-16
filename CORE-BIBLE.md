@@ -13,20 +13,22 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 - **compaction**：自制压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）。
 - **每日 10:05「插件兼容检查」**：决策循环的评估 + 用户批准环节（DSH schedule，报告发回固定会话）。
 
-本仓库 `dsh-suite` **不部署任何运行组件**，只管四件事：
-登记（`suite.json`）、机器状态导出（`machine-state/`）、跨组件脚本（`scripts/`）、已知良好组合快照（`snapshots/`）。
+本仓库 `dsh-suite` 是**核心 monorepo**：`launcher/` 与 `dsh-compaction-custom/`
+于 2026-12-16 以 git subtree 并入（原历史作为 merge 第二父保留）；
+另管登记（`suite.json`）、机器状态导出（`machine-state/`）、跨组件脚本（`scripts/`）、
+已知良好组合快照（`snapshots/`）。`peak-valley`、`reportkit` 仍是外部 related 仓库。
 
-## 2. 位置（2026-12-14 起：物理统一）
+## 2. 位置（2026-12-16：monorepo 核心 + junction 部署路径）
 
-统一物理根：**`%DSH_WORKSPACE%\dsh\`**
+统一物理根：**`%DSH_WORKSPACE%\dsh\`**；核心 monorepo 是 `dsh-suite/`。
 
 | 组件 | 物理位置 | 旧访问路径（junction，继续有效） | git |
 |---|---|---|---|
-| launcher | `%DSH_WORKSPACE%\dsh\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher` | 本地 |
-| compaction | `%DSH_WORKSPACE%\dsh\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom` | 本地 |
+| dsh-suite（monorepo 根） | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite` | 本地 + GitHub（private） |
+| launcher | `%DSH_WORKSPACE%\dsh\dsh-suite\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher`、`%DSH_WORKSPACE%\dsh\launcher` | 同 dsh-suite（subtree 保留历史） |
+| compaction | `%DSH_WORKSPACE%\dsh\dsh-suite\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom`、`%DSH_WORKSPACE%\dsh\dsh-compaction-custom` | 同 dsh-suite（subtree 保留历史） |
 | peak-valley | `%DSH_WORKSPACE%\dsh\dsh-peak-valley` | `%DSH_WORKSPACE%\其他\dsh-peak-valley` | 本地 + GitHub |
 | reportkit | `%DSH_WORKSPACE%\dsh\reportkit` | `%DSH_WORKSPACE%\其他\reportkit` | 本地 |
-| dsh-suite | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite` | 本地 |
 
 **为什么是 `work\dsh`**：reportkit 的脚本按「上两级 = 工作区」找 `.venv`（`%DSH_WORKSPACE%\.venv`）与 `_preview`，这个深度必须保住。
 **为何全部靠 junction**：计划任务、桌面快捷方式、profile `link:`、日志路径都钉着旧路径；junction 让它们零改动。
@@ -75,7 +77,7 @@ npm view @deepseek-ai/dsh@<channel> → Compare-SemVer
 - **compaction 补丁**：`build-preset-patch.mjs` 头部写 `# Source DSH version: <ver>`；生成物逐字复制 5 个 preset 的插件列表，只换压缩行；
   自动发现 preset（已知 5 个必须存在）。`已是最新` 时若戳 ≠ 安装版本也会重建；`-CheckOnly` 下只报不写。
 - **registry 插件更新** `update-plugins.ps1`：`plugin-update-policy.json` 里 `auto` 的插件（dsh-cost-meter、dshmarket）由 `plan-plugin-updates.mjs` 查 npm latest 并用 loader 规则验证候选版本 → 兼容才装；通过 `dsh plugin --profile web add <pkg>@<ver> --save-exact`（与 plugin_manager 同一 pnpm 路径）；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**（dshmarket 保持 disabled）。不兼容候选只记 WARN 跳过。只在无 DSH 运行时执行（持有 update.lock）。
-- 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
+- 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\dsh-suite\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
 
 ## 5. 决策循环（闸门 → 每日检查 → 你批准 → 修复 → 放行）
 
@@ -160,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 
 本圣经的事实来自两类来源，**并已回查项目自己的开发会话**（不是只看本窗口）：
 
-1. **本会话** `<this-session>`（本页所在窗口）：创建 dsh-suite umbrella、闸门与决策循环、
+1. **本会话** `<this-session>`（本页所在窗口）：创建 dsh-suite（现为 monorepo）、闸门与决策循环、
    compaction 自动同步、四仓库物理合并 + junction、快捷方式修复、每日兼容检查报告。
 2. **启动器开发会话** `<launcher-dev-session>`（2026-11-14 起）：launcher.cjs、update-dsh.ps1、
    计划任务（登录+1min / 每天 10:00）、关窗触发更新、`update-dsh.vbs` 通道开关、UI 补丁、启动器自检脚本的原始设计。

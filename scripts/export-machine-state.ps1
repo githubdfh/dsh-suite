@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 # Export machine state that no component repo owns: the scheduled task XML,
 # the web profile manifests, and the daily compat-check schedule prompt.
-# Re-run after changing any of them; commit the diff in this umbrella repo.
+# Re-run after changing any of them; commit the diff in this monorepo.
 # Usage: powershell -ExecutionPolicy Bypass -File scripts\export-machine-state.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
