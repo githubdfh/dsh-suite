@@ -67,8 +67,16 @@ $ErrorActionPreference = 'Stop'
 $script:LogPath = [IO.Path]::GetFullPath($LogPath)
 $script:UpdateLockPath = Join-Path $PSScriptRoot 'update.lock'
 $script:UpdateLockOwned = $false
+# $PSScriptRoot can be the %LOCALAPPDATA% junction path (scheduled task /
+# shortcut). Resolve its target when it is a junction, so sibling paths in
+# the monorepo (dsh-compaction-custom, scripts/) are found either way.
+$script:ScriptDirResolved = $PSScriptRoot
+try {
+    $ownItem = Get-Item -LiteralPath $PSScriptRoot -Force -ErrorAction Stop
+    if ($ownItem.LinkType -eq 'Junction' -and $ownItem.Target) { $script:ScriptDirResolved = @($ownItem.Target)[0] }
+} catch {}
 # Default: the compaction plugin next to the launcher directory (monorepo sibling).
-if (-not $CompactionDir) { $CompactionDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'dsh-compaction-custom' }
+if (-not $CompactionDir) { $CompactionDir = Join-Path (Split-Path -Parent $script:ScriptDirResolved) 'dsh-compaction-custom' }
 # Child scripts run in the same engine as this process: pwsh 7 when running
 # under pwsh, powershell.exe only for the legacy 5.1 fallback.
 if ($PSVersionTable.PSEdition -eq 'Core') {
@@ -272,7 +280,7 @@ try {
     # (skips while launcher.cjs is alive) and removes the flag on success.
     $relocFlag = Join-Path $PSScriptRoot 'relocate.pending'
     if (Test-Path -LiteralPath $relocFlag) {
-        $relocScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\relocate-launcher.ps1'
+        $relocScript = Join-Path (Split-Path -Parent $script:ScriptDirResolved) 'scripts\relocate-launcher.ps1'
         if (Test-Path -LiteralPath $relocScript) {
             $relocResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $relocScript, '-WaitSeconds', '15', '-FlagFile', $relocFlag)
             foreach ($line in @($relocResult.Lines)) { if ("$line".Trim()) { Write-Log "relocation: $line" } }

@@ -22,6 +22,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
+try {
+    $ownItem = Get-Item -LiteralPath $dir -Force -ErrorAction Stop
+    if ($ownItem.LinkType -eq 'Junction' -and $ownItem.Target) { $dir = @($ownItem.Target)[0] }
+} catch {}
 if ($PSVersionTable.PSEdition -eq 'Core') {
     $childShell = Join-Path $PSHOME 'pwsh.exe'
 } else {
@@ -268,7 +272,7 @@ if (-not $workspacePath -or -not (Test-Path -LiteralPath $workspacePath)) {
 }
 
 # 8b. compaction preset patch (external link plugin, synced by update-dsh.ps1)
-$compDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'dsh-compaction-custom'
+$compDir = Join-Path (Split-Path -Parent $dir) 'dsh-compaction-custom'
 $compBuilder = Join-Path $compDir 'build-preset-patch.mjs'
 $compPatch = Join-Path $compDir 'cordis.patch.yml'
 if (-not (Test-Path -LiteralPath $compBuilder)) {
