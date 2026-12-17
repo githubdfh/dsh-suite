@@ -268,7 +268,7 @@ if (-not $workspacePath -or -not (Test-Path -LiteralPath $workspacePath)) {
 }
 
 # 8b. compaction preset patch (external link plugin, synced by update-dsh.ps1)
-$compDir = '%DSH_FINANCE%\dsh-compaction-custom'
+$compDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'dsh-compaction-custom'
 $compBuilder = Join-Path $compDir 'build-preset-patch.mjs'
 $compPatch = Join-Path $compDir 'cordis.patch.yml'
 if (-not (Test-Path -LiteralPath $compBuilder)) {

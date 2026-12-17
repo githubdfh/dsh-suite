@@ -17,8 +17,9 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { homedir } from 'node:os'
 
-const DSH_ROOT = process.argv[2] ?? '%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh'
+const DSH_ROOT = process.argv[2] ?? join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@deepseek-ai', 'dsh')
 const PRESET_DIR = join(DSH_ROOT, 'node_modules/@deepseek-ai/dsh-web-app/presets')
 const HERE = dirname(fileURLToPath(import.meta.url))
 const OUTPUT = join(HERE, 'cordis.patch.yml')

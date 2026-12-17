@@ -10,7 +10,7 @@
  * Usage: node check-engines.test.mjs
  */
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, homedir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -18,6 +18,7 @@ import { dirname } from 'node:path'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EVALUATOR = join(HERE, 'check-engines.mjs')
+const DSH_ROOT = join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@deepseek-ai', 'dsh')
 const root = mkdtempSync(join(tmpdir(), 'dsh-engines-test-'))
 
 function makeProfile(name, plugins) {
@@ -36,7 +37,7 @@ function makeProfile(name, plugins) {
 
 function evaluate(target, plugins) {
   const profile = makeProfile('p' + Math.random().toString(36).slice(2), plugins)
-  const r = spawnSync(process.execPath, [EVALUATOR, target, profile, '%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh'], { encoding: 'utf8' })
+  const r = spawnSync(process.execPath, [EVALUATOR, target, profile, DSH_ROOT], { encoding: 'utf8' })
   if (r.status !== 0) throw new Error('evaluator exit ' + r.status + ': ' + r.stdout + r.stderr)
   return JSON.parse(r.stdout).plugins
 }

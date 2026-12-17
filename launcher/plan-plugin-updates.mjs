@@ -18,11 +18,12 @@ import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
+import { homedir } from 'node:os'
 
 const PROFILE = process.argv[2]
 const DSH_VERSION = process.argv[3]
 const POLICY = process.argv[4]
-const DSH_ROOT = process.argv[5] ?? '%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh'
+const DSH_ROOT = process.argv[5] ?? join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@deepseek-ai', 'dsh')
 
 function out(value) { process.stdout.write(JSON.stringify(value, null, 2) + '\n') }
 

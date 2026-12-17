@@ -18,28 +18,6 @@ const os = require('os');
 const CONFIG_PATH = path.join(__dirname, 'launcher.config.json');
 const LOG = path.join(os.tmpdir(), 'dsh-web-launcher.log');
 
-// 2026-12-16 monorepo migration leftover: the old launcher directory could not
-// be removed while the launcher.cjs started from it was still running (its
-// CWD holds the directory). Now that a launcher runs from dsh-suite\launcher,
-// retire the old copy and leave a junction to this directory. Idempotent;
-// failures are only logged (the updater retries it on its next run).
-const LEGACY_LAUNCHER_DIR = '%DSH_WORKSPACE%\\dsh\\launcher';
-
-function finishMonorepoMigration() {
-  try {
-    const here = path.resolve(__dirname);
-    if (here.toLowerCase() === LEGACY_LAUNCHER_DIR.toLowerCase()) return;
-    let st = null;
-    try { st = fs.lstatSync(LEGACY_LAUNCHER_DIR); } catch (e) { st = null; }
-    if (st && st.isSymbolicLink()) return; // junction already in place
-    if (st) fs.rmSync(LEGACY_LAUNCHER_DIR, { recursive: true, force: true });
-    fs.symlinkSync(here, LEGACY_LAUNCHER_DIR, 'junction');
-    log('monorepo migration: retired old launcher dir; junction ' + LEGACY_LAUNCHER_DIR + ' -> ' + here);
-  } catch (e) {
-    log('monorepo migration cleanup deferred: ' + e.message);
-  }
-}
-
 function log(msg) {
   try { fs.appendFileSync(LOG, new Date().toISOString() + ' ' + msg + '\r\n'); } catch (e) {}
 }
@@ -155,7 +133,6 @@ async function waitForUpdateLock() {
   const cfg = loadConfig();
   log('launcher start, pid=' + process.pid + ', mode=' + cfg.mode);
   // Finish the monorepo migration once the previous launcher has exited.
-  finishMonorepoMigration();
 
   const plan = serverPlan(cfg);
   if (!plan) {

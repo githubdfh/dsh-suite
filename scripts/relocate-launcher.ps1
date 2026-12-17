@@ -20,7 +20,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $old = Join-Path $env:LOCALAPPDATA 'DSH Win Quick Launcher'
-$new = '%DSH_WORKSPACE%\dsh\launcher'
+$new = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'launcher'
 $taskName = 'DSH launcher relocate'
 $logFile = Join-Path (Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)) 'relocation.log'
 

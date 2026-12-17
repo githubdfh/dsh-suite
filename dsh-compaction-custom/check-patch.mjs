@@ -1,5 +1,9 @@
 import { readFileSync } from 'node:fs'
-import YAML from 'file:///%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh/node_modules/yaml/dist/index.js'
+import { join } from 'node:path'
+import { homedir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+const dshRoot = join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules', '@deepseek-ai', 'dsh')
+const YAML = (await import(pathToFileURL(join(dshRoot, 'node_modules', 'yaml', 'dist', 'index.js')).href)).default
 const text = readFileSync('cordis.patch.yml', 'utf8')
 // Validate structure only: neutralise the Loader-only !!js tag, which no plain YAML parser knows.
 const neutral = text.replace(/!!js /g, 'JS_EXPR ')

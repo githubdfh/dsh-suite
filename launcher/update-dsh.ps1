@@ -60,13 +60,15 @@ param(
 
     # Machine-specific: the link-installed compaction plugin whose generated
     # cordis.patch.yml must be regenerated against each new DSH installation.
-    [string]$CompactionDir = '%DSH_FINANCE%\dsh-compaction-custom'
+    [string]$CompactionDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
 $script:LogPath = [IO.Path]::GetFullPath($LogPath)
 $script:UpdateLockPath = Join-Path $PSScriptRoot 'update.lock'
 $script:UpdateLockOwned = $false
+# Default: the compaction plugin next to the launcher directory (monorepo sibling).
+if (-not $CompactionDir) { $CompactionDir = Join-Path (Split-Path -Parent $PSScriptRoot) 'dsh-compaction-custom' }
 # Child scripts run in the same engine as this process: pwsh 7 when running
 # under pwsh, powershell.exe only for the legacy 5.1 fallback.
 if ($PSVersionTable.PSEdition -eq 'Core') {
@@ -270,7 +272,7 @@ try {
     # (skips while launcher.cjs is alive) and removes the flag on success.
     $relocFlag = Join-Path $PSScriptRoot 'relocate.pending'
     if (Test-Path -LiteralPath $relocFlag) {
-        $relocScript = '%DSH_WORKSPACE%\dsh\dsh-suite\scripts\relocate-launcher.ps1'
+        $relocScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'scripts\relocate-launcher.ps1'
         if (Test-Path -LiteralPath $relocScript) {
             $relocResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $relocScript, '-WaitSeconds', '15', '-FlagFile', $relocFlag)
             foreach ($line in @($relocResult.Lines)) { if ("$line".Trim()) { Write-Log "relocation: $line" } }
@@ -344,25 +346,6 @@ try {
         exit 3
     }
 
-    # 2026-12-16 monorepo migration leftover: the old launcher path could not be
-    # retired while the launcher.cjs started from it was still running. When
-    # this new-location updater finds the path free, delete the stale copy and
-    # leave a junction to the monorepo launcher. Idempotent; a failure is only
-    # logged and retried on the next run / launcher start.
-    $legacyLauncher = '%DSH_WORKSPACE%\dsh\launcher'
-    $monorepoLauncher = '%DSH_WORKSPACE%\dsh\dsh-suite\launcher'
-    if ($PSScriptRoot -ne $legacyLauncher) {
-        $legacyItem = Get-Item -LiteralPath $legacyLauncher -Force -ErrorAction SilentlyContinue
-        if ($legacyItem -and $legacyItem.LinkType -ne 'Junction') {
-            try {
-                Remove-Item -LiteralPath $legacyLauncher -Recurse -Force -ErrorAction Stop
-                New-Item -ItemType Junction -Path $legacyLauncher -Target $monorepoLauncher -ErrorAction Stop | Out-Null
-                Write-Log "monorepo migration finished: $legacyLauncher is now a junction"
-            } catch {
-                Write-Log "monorepo migration cleanup deferred: $($_.Exception.Message)" 'WARN'
-            }
-        }
-    }
     # From here on this run may replace the installation. Hold update.lock so
     # a launcher started during the update waits for us (launcher.cjs reads
     # it before spawning DSH) instead of loading native files mid-install —

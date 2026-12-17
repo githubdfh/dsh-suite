@@ -24,10 +24,13 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { homedir } from 'node:os'
 
 const TARGET = process.argv[2]
-const PROFILE = process.argv[3] ?? '%USERPROFILE%/.dsh/profiles/web'
-const DSH_ROOT = process.argv[4] ?? '%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh'
+const HOME = homedir()
+const NPM_GLOBAL = join(process.env.APPDATA || join(HOME, 'AppData', 'Roaming'), 'npm', 'node_modules')
+const PROFILE = process.argv[3] ?? join(HOME, '.dsh', 'profiles', 'web')
+const DSH_ROOT = process.argv[4] ?? join(NPM_GLOBAL, '@deepseek-ai', 'dsh')
 
 function fail(message) {
   process.stdout.write(JSON.stringify({ error: message }) + '\n')
