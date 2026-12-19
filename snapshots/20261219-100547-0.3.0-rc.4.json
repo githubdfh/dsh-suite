@@ -1,0 +1,29 @@
+{
+  "takenAt": "2026-12-19 10:05:47",
+  "label": "0.3.0-rc.4 升级验证通过",
+  "dshVersion": "0.3.0-rc.4",
+  "compactionStamp": "0.3.0-rc.4",
+  "monorepoHead": "766fb9b017e4cd85c95570b3a82c77d572106f4f",
+  "components": [
+    {
+      "id": "dsh-suite",
+      "branch": "master",
+      "head": "766fb9b017e4cd85c95570b3a82c77d572106f4f",
+      "dirty": 0
+    },
+    {
+      "id": "peak-valley",
+      "branch": "master",
+      "head": "68f731fa8e910323608ac9cdd262decf3f118aa7",
+      "dirty": 0
+    },
+    {
+      "id": "reportkit",
+      "branch": "master",
+      "head": "4d89fce97efbee83251c0897e7a4b9aafc412aa3",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "153510D37061E5B5404B06F857A627DDCB3D41ADC3887D10A734C227E8159670",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
