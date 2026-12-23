@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-compaction-custom",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "Layered checkpoint compaction backend with verbatim user and skill ledgers",
