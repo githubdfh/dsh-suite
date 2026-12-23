@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Checkpoint compaction",
-    "description": "Keeps user requirements verbatim, a verified-facts list, and the current state when the conversation is compacted, and discards raw tool output instead."
+    "description": "Layered checkpoint compaction: a value-tiered handoff plus engine-written verbatim ledgers for user messages and loaded skills, with raw tool output left out."
   }
 }

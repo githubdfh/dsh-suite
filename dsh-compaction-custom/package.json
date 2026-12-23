@@ -3,20 +3,25 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Checkpoint compaction backend that keeps requirements, facts, and state",
+  "description": "Layered checkpoint compaction backend with verbatim user and skill ledgers",
   "exports": {
     ".": "./index.js",
+    "./checkpoint": "./checkpoint.js",
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg",
     "./package.json": "./package.json"
   },
   "files": [
     "index.js",
+    "checkpoint.js",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg",
     "README.md"
   ],
+  "scripts": {
+    "test": "node --test test/checkpoint.test.mjs test/summarize.test.mjs"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"

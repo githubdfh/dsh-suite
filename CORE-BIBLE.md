@@ -10,7 +10,9 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 
 - **launcher**：`wscript → launcher.cjs → dsh web :3081 → Edge 无地址栏窗口`；关窗停服并触发一次更新检查。
 - **update 管线**：next 通道检查更新 → 兼容性闸门 → npm install → UI 锚点补丁 → compaction preset 补丁重建 → registry 插件更新（dsh-cost-meter / dshmarket）。
-- **compaction**：自制压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）。
+- **compaction**：分层检查点压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）：模型按价值分级写交接，
+  引擎再逐字附加「用户消息原文」与「已加载技能原文」两类台账；preset 值 `thresholdRatio 0.5` / `retainRatio 0.12`。
+  原始工具输出由 DSH 原生 spill-policy + tool-result-pruner 治理，不另装第三方上下文插件。
 - **每日 10:05「插件兼容检查」**：决策循环的评估 + 用户批准环节（DSH schedule，报告发回固定会话）。
 
 本仓库 `dsh-suite` 是**核心 monorepo**：`launcher/` 与 `dsh-compaction-custom/`

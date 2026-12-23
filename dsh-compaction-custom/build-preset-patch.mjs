@@ -27,8 +27,10 @@ const OUTPUT = join(HERE, 'cordis.patch.yml')
 const PRESETS = ['standard', 'chat', 'ptc', 'minimal', 'cordis']
 const ENGINE = '@local/dsh-compaction-custom'
 const SHIPPED = '@deepseek-ai/dsh-compaction-basic'
-const THRESHOLD_RATIO = '0.55'
-const RETAIN_RATIO = '0.1'
+// Mid-point of the tuned range: compact before the window is half full, while
+// keeping a slightly larger verbatim tail than the previous 0.55 / 0.10 pair.
+const THRESHOLD_RATIO = '0.5'
+const RETAIN_RATIO = '0.12'
 
 const DSH_VERSION = JSON.parse(readFileSync(join(DSH_ROOT, 'package.json'), 'utf8')).version
 
