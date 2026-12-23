@@ -49,7 +49,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
-- 已知良好快照：`snapshots/20261214-052544-0.3.0-rc.1.json`（DSH rc.1 × 4 仓库 HEAD）。
+- 最新已知良好快照：`snapshots/20261223-160314-0.3.0-rc.4.json`（compaction 1.1.0 分层检查点验证通过；历史快照见 `snapshots/`）。
 - 第三方插件现状（2026-12-19）：dsh-cost-meter **1.9.120**（registry；`engines.dsh: "*"`）；
   dshmarket **1.88.5**（peer 含 `^0.3.0-alpha.1`，用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
 - 自制插件版本：peak-valley 1.2.5、reportkit 0.8.3、compaction 1.1.0。
