@@ -12,7 +12,7 @@
 > .vbs 会弹安全提示），图标用 `assets\dsh-whale.ico`；install.ps1 按此创建。
 
 - 最后验证：2026-12-26
-- 已知可用 DSH：`0.3.0-rc.5`
+- 已知可用 DSH：`0.4.0-alpha.1`
 - 已知可用 Node.js：`24.22.3`
 - 固定端口：`3081`
 - 更新通道：`newest`（动态取 npm 当前全部 dist-tag 中最高的 semver，含预发布）
@@ -508,6 +508,7 @@ powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DS
 | 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | 闸门评估器对齐 loader 语义：`semver.satisfies(..., { includePrerelease: true })`（`*` 接受 0.3.0-rc.2，修复对 cost-meter 1.9.117 的 false-block）；peer 的 `workspace:*`/`workspace:^`/`workspace:~` 按运行版本处理；新增回归测试 `check-engines.test.mjs` | 通过（12 用例） |
 | 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | registry 插件自动更新接入 updater：`update-plugins.ps1` + `plan-plugin-updates.mjs` + `plugin-update-policy.json`（dsh-cost-meter / dshmarket = auto）；`dsh plugin add --save-exact` 安装、备份+回滚、保持启用状态；隔离 DSH_HOME 实测 dshmarket 1.88.1→1.88.2，bundles 未被改 | 通过 |
 | 2026-12-26 | 0.3.0-rc.5 | 24.22.3 | `newest` 动态版本选择：新增 `resolve-dsh-release.mjs` + 15 项单测；计划任务/关窗钩子统一走 `resolve-dsh-release.mjs`；`newest` 取全 dist-tags 最高 semver；安装改为解析出的确切版本；动态校验目标 `engines.node`；自检与状态面板接入 | 通过（15 用例；CheckOnly 解析 `0.4.0-alpha.1`，Node 满足，闸门干跑按预期拦 3 个自制插件，未安装） |
+| 2026-12-26 | 0.4.0-alpha.1 | 24.22.3 | 放宽三个自制插件 `engines.dsh` 并保留 0.3.x；compaction 生成器显式写 `retainTail: true`；`newest` 自动更新成功（闸门 clear、UI 补丁 ensured、compaction regenerated 到 alpha.1、dsh-cost-meter 1.9.126→1.9.127） | 通过（verify P32 WARN0 FAIL0；reportkit 18/18；compaction 13/13、alpha.1 依赖树复测） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

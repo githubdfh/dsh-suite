@@ -1,5 +1,10 @@
 # Layered checkpoint compaction
 
+Version 1.1.1 adds DSH 0.4.0-alpha.1 compatibility while retaining 0.3.0-rc.1+
+support. The generated preset rows now set `retainTail: true` explicitly so
+`retainRatio: 0.12` remains effective; runtime logic in `index.js` and
+`checkpoint.js` is unchanged.
+
 Replaces the shipped summarization directive with a value-tiered checkpoint, so
 a compacted conversation keeps what the next turn needs. Three layers share the
 checkpoint, ordered by how expensive their information is to recover:

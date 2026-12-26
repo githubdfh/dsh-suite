@@ -2,7 +2,7 @@
 
 > **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
 > 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
-> 最后校准：2026-12-26 · installed DSH `0.3.0-rc.5` · 更新选择器 `newest`（当前目标 `0.4.0-alpha.1`）。
+> 最后校准：2026-12-26 · installed DSH `0.4.0-alpha.1` · 更新选择器 `newest`（当前目标同为 `0.4.0-alpha.1`）。
 
 ## 1. 这是什么
 
@@ -41,7 +41,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 
 ## 3. 今天的事实（基线，必须与新报告对比）
 
-- DSH 安装：`0.3.0-rc.5`；2026-12-26 观测 dist-tags：`latest=0.3.0-rc.4`、`next=0.3.0-rc.5`、`alpha=0.4.0-alpha.1`；`newest` 动态解析为 `0.4.0-alpha.1`（matchedTags=`alpha`）。
+- DSH 安装：`0.4.0-alpha.1`（2026-12-26 12:05:43 由 `0.3.0-rc.5` 自动更新）；当日观测 dist-tags：`latest=0.3.0-rc.4`、`next=0.3.0-rc.5`、`alpha=0.4.0-alpha.1`；`newest` 动态解析为 `0.4.0-alpha.1`（matchedTags=`alpha`）。
 - **选择器 `newest`**：写在 `launcher\update-dsh.vbs` 的 `-Channel newest`；`launcher\resolve-dsh-release.mjs` 每次从 npm 当前全部 dist-tags 取最高 semver（不把 `latest`/`next` 标签当最高），并动态核对目标 `engines.node`。`-Channel latest|next|alpha` 仍可手动固定通道。
 - Windows 计划任务 **`DSH Harness Auto Update`**：登录后 1 分钟 + 每天 10:00 → `update-dsh.vbs` → `update-dsh.ps1`。
 - DSH schedule **`插件兼容检查`**：id `schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11`，每天 10:05 Asia/Shanghai，
@@ -49,10 +49,10 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
-- 最新已知良好快照：`snapshots/20261223-160314-0.3.0-rc.4.json`（compaction 1.1.0 分层检查点验证通过；历史快照见 `snapshots/`）。
-- 第三方插件现状（2026-12-26）：dsh-cost-meter 已装 **1.9.126**（registry；实际 `engines.dsh: "*"`），npm 已有 **1.9.127**；
+- 最新已知良好快照：见 `snapshots/` 最新文件（2026-12-26：DSH 0.4.0-alpha.1 + peak-valley 1.2.6 + reportkit 0.8.4 + compaction 1.1.1）。
+- 第三方插件现状（2026-12-26）：dsh-cost-meter 已装 **1.9.127**（registry；实际 `engines.dsh: "*"`）；
   dshmarket 已装 **1.88.11**（用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
-- 自制插件版本：peak-valley 1.2.5、reportkit 0.8.3、compaction 1.1.0。
+- 自制插件版本：peak-valley 1.2.6、reportkit 0.8.4、compaction 1.1.1。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
 
