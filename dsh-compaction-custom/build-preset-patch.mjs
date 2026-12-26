@@ -31,6 +31,9 @@ const SHIPPED = '@deepseek-ai/dsh-compaction-basic'
 // keeping a slightly larger verbatim tail than the previous 0.55 / 0.10 pair.
 const THRESHOLD_RATIO = '0.5'
 const RETAIN_RATIO = '0.12'
+// compaction-basic 0.3.0-rc.4+ ignores retainRatio unless retainTail is true
+// (it otherwise quotes recent dialogue inside the checkpoint instead).
+const RETAIN_TAIL = 'true'
 
 const DSH_VERSION = JSON.parse(readFileSync(join(DSH_ROOT, 'package.json'), 'utf8')).version
 
@@ -64,7 +67,7 @@ function retargetCompactionRow(id, row) {
     throw new Error(`preset-${id}: shipped compaction row already carries a config`)
   }
   row[nameIndex] = `${pad}name: '${ENGINE}'`
-  row.splice(nameIndex + 1, 0, `${pad}config:`, `${valuePad}thresholdRatio: ${THRESHOLD_RATIO}`, `${valuePad}retainRatio: ${RETAIN_RATIO}`)
+  row.splice(nameIndex + 1, 0, `${pad}config:`, `${valuePad}thresholdRatio: ${THRESHOLD_RATIO}`, `${valuePad}retainRatio: ${RETAIN_RATIO}`, `${valuePad}retainTail: ${RETAIN_TAIL}`)
   return row
 }
 

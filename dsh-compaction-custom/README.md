@@ -94,9 +94,12 @@ only has to care about what compaction itself must preserve.
 
 `cordis.patch.yml` overrides the shipped agent preset declarations so this
 backend is mounted where the presets mount compaction, with the tuned
-`thresholdRatio: 0.5` and `retainRatio: 0.12`. With the default 1M adapter
-window and the adapter-default 128k output reservation that is a 500,000-token
-trigger and a 104,640-token verbatim tail; adjust both in
+`thresholdRatio: 0.5`, explicit `retainTail: true`, and `retainRatio: 0.12`.
+Since DSH 0.3.0-rc.4, `retainRatio` is ignored unless `retainTail: true`;
+leaving it out makes compaction quote recent dialogue inside the checkpoint
+instead of preserving an original tail. With the default 1M adapter window
+and the adapter-default 128k output reservation that is a 500,000-token
+trigger and a 104,640-token verbatim tail; adjust all three in
 `build-preset-patch.mjs` if the routing changes. The patch is **generated**:
 run `node build-preset-patch.mjs` after a DSH upgrade so the copied preset
 plugin lists pick up any upstream change.
@@ -133,10 +136,12 @@ recomposition or DSH restart, like any linked host plugin.
 ## Settings
 
 The engine inherits the shipped configuration, including `thresholdRatio`,
-`retainRatio`, `headroomTokens`, `maxTokens`, `summarizationProvider`,
-`summarizationModel`, `compactionRetries`, `maxOverflowRetries`, `auto`, and
-`modelPolicies`. The presets generated here set `thresholdRatio: 0.5` and
-`retainRatio: 0.12`.
+`retainTail`, `retainRatio`, `headroomTokens`, `maxTokens`,
+`minSummaryTokens`, `maxPressureFailures`, `summarizationProvider`,
+`summarizationModel`, `maxOverflowRetries`, `auto`, and `modelPolicies`.
+The presets generated here set `thresholdRatio: 0.5`, `retainTail: true`, and
+`retainRatio: 0.12`. `compactionRetries` was removed by DSH 0.3.0-rc.4 and must
+not be present (the shipped schema rejects it).
 
 The ledger budgets are constants in `checkpoint.js` (`VERBATIM_USER_CHARS`,
 `VERBATIM_SKILL_CHARS`, `SUMMARY_WORD_LIMIT`), not engine config fields, so

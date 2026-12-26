@@ -28,6 +28,7 @@ for (const entry of docs) {
   if (backend.name !== '@local/dsh-compaction-custom') throw new Error(id + ': backend not retargeted')
   if (backend.config.thresholdRatio !== 0.5) throw new Error(id + ': threshold missing')
   if (backend.config.retainRatio !== 0.12) throw new Error(id + ': retain missing')
+  if (backend.config.retainTail !== true) throw new Error(id + ': retainTail must be true for retainRatio to take effect')
   const ids = cfg.plugins.map(p => p.id)
   console.log(`${id}: plugins=${cfg.plugins.length} order=${cfg.order ?? '-'} unique=${new Set(ids).size === ids.length} group=${group.config.map(p => p.id).join('+')}`)
 }
