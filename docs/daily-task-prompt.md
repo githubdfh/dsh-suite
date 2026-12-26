@@ -4,7 +4,7 @@
 - title: 插件兼容检查
 - rrule: DTSTART;TZID=Asia/Shanghai:20261212T100500 / RRULE:FREQ=DAILY
 - target: session <session-id>
-- exportedAt: 2026-12-26 11:44:22
+- exportedAt: 2026-12-26 11:52:47
 
 Live copy is managed by DSH schedule_edit; this file is a reference.
 
@@ -57,9 +57,10 @@ Live copy is managed by DSH schedule_edit; this file is a reference.
 - 验证步骤：改完如何确认加载与功能正常。
 
 ## 6. 修复（我确认后执行）
+- 所有 PowerShell 命令一律用 PowerShell 7（pwsh）；禁止调用 powershell.exe / Windows PowerShell 5.1。
 - 报告末尾给修复清单，按 P1/P2… 编号，每条写清文件、改什么、预期效果；包含更新程序自身问题（选择器/Node engines/闸门/UI 锚点/compaction 生成器/长期延后拦截/策略建议）。
 - 我在会话批准哪几条就改哪几条：改源码、patch 脚本、生成独立 patch 或按仓库约定 commit（启动器在 %USERPROFILE%/AppData/Local/DSH Win Quick Launcher；peak-valley 有远端，reportkit/compaction 纯本地），每处对应升级指引条目。
-- D 修复后：`powershell -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher/compat-gate.ps1" -TargetVersion <被拦目标> -ReportOnly`；exit 0 即放行条件成立，决策文件在闸门下一次真实通过时自动删除（也可复核通过后手动删除并注明）。更新仍等下一次触发（DSH 关闭时），不要代用户关窗口。
+- D 修复后：`pwsh -NoProfile -ExecutionPolicy Bypass -File "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher/compat-gate.ps1" -TargetVersion <被拦目标> -ReportOnly`；exit 0 即放行条件成立，决策文件在闸门下一次真实通过时自动删除（也可复核通过后手动删除并注明）。更新仍等下一次触发（DSH 关闭时），不要代用户关窗口。
 - compaction 补丁的日常重建自动化，不需批准；改生成器逻辑才列清单。
 - 未批准条目不动；批量改动前说清影响文件。DSH 本体升级、插件安装/卸载/启停、-SkipGate 旁路仍需单独确认。
 
