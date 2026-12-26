@@ -1,0 +1,29 @@
+{
+  "takenAt": "2026-12-26 12:13:50",
+  "label": "DSH 0.4.0-alpha.1 verified: peak-valley 1.2.6, reportkit 0.8.4, compaction 1.1.1",
+  "dshVersion": "0.4.0-alpha.1",
+  "compactionStamp": "0.4.0-alpha.1",
+  "monorepoHead": "d63d3c969ec7b20a8ada6686c97924b5d666dd8b",
+  "components": [
+    {
+      "id": "dsh-suite",
+      "branch": "master",
+      "head": "d63d3c969ec7b20a8ada6686c97924b5d666dd8b",
+      "dirty": 0
+    },
+    {
+      "id": "peak-valley",
+      "branch": "master",
+      "head": "4a80e496a02b9cd8de05a6e704752ff1252a9c6e",
+      "dirty": 0
+    },
+    {
+      "id": "reportkit",
+      "branch": "master",
+      "head": "36e44b6ef56de47a4ba372ae35a8e8bf5dfb4b31",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "153510D37061E5B5404B06F857A627DDCB3D41ADC3887D10A734C227E8159670",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
