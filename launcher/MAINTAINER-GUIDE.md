@@ -11,11 +11,11 @@
 > 快捷方式约定：目标必须是 `wscript.exe` + `start-web.vbs` 参数（直接指向
 > .vbs 会弹安全提示），图标用 `assets\dsh-whale.ico`；install.ps1 按此创建。
 
-- 最后验证：2026-12-16
-- 已知可用 DSH：`0.3.0-rc.3`
+- 最后验证：2026-12-26
+- 已知可用 DSH：`0.3.0-rc.5`
 - 已知可用 Node.js：`24.22.3`
 - 固定端口：`3081`
-- 更新通道：`next`
+- 更新通道：`newest`（动态取 npm 当前全部 dist-tag 中最高的 semver，含预发布）
 - 浏览器：Microsoft Edge（`--app` 模式）
 
 ---
@@ -41,9 +41,10 @@
 ```text
 任务计划 DSH Harness Auto Update（登录后 1 分钟 + 每天 10:00）
   -> wscript.exe update-dsh.vbs
-  -> update-dsh.ps1 -Channel next
+  -> update-dsh.ps1 -Channel newest
+  -> resolve-dsh-release.mjs            （动态定目标版本 + 校验目标 engines.node）
   -> compat-gate.ps1                   （兼容性闸门：目标版本会拒载哪个插件？见 6.5）
-  -> npm install -g @deepseek-ai/dsh@next
+  -> npm install -g @deepseek-ai/dsh@<解析出的确切版本>
   -> patch-dsh-ui.ps1                  （重新应用窄屏侧边栏补丁）
   -> node build-preset-patch.mjs       （重建压缩后端的 preset 补丁，见 6.4）
   -> update-plugins.ps1                （registry 插件升级：dsh-cost-meter / dshmarket，见 6.6）
@@ -75,7 +76,9 @@ update-plugins / relocate）使用同一引擎的 `$PSHOME\pwsh.exe`；`verify-l
 | `start-web.vbs` | 无窗口入口，桌面快捷方式指向它 | 高 |
 | `launcher.config.json` | 模式、启动参数、固定端口 | 高 |
 | `update-dsh.ps1` | npm 版本检查/安装、运行中保护、更新后重打补丁 | 高 |
-| `update-dsh.vbs` | 计划任务的隐藏入口，指定 `-Channel` | 中 |
+| `update-dsh.vbs` | 计划任务的隐藏入口，指定 `-Channel newest` | 中 |
+| `resolve-dsh-release.mjs` | 版本发现：全 dist-tags 取最高 semver，并动态读目标 `engines.node` | 中 |
+| `resolve-dsh-release.test.mjs` | 版本选择回归测试（15 用例，`node resolve-dsh-release.test.mjs`） | 低 |
 | `patch-dsh-ui.ps1` | 只改布局客户端默认值的幂等补丁 | 高 |
 | `compat-gate.ps1` | 更新前兼容性闸门：按策略拦下会拒载插件的目标版本 | 高 |
 | `check-engines.mjs` | 闸门评估器：按 Loader 规则判定 engines.dsh / peer 范围 | 中 |
@@ -183,13 +186,25 @@ DSH 客户端补丁目标：
 | 布局客户端 | `dsh-client-ui-layout` 的 `narrowExpanded` 锚点是否还在 | 又变成图标栏 |
 | 工作区客户端 | 是否被再次打补丁；渲染是否报错 | 有侧边栏但没有“工作区/历史” |
 | 对话轮次导航轨 | 聊天区容器宽度是否 > 900px；`--start-maximized` 是否仍生效 | 导航轨（对话跳转短横线）消失 |
-| Node engines | `npm view @deepseek-ai/dsh@<channel> engines.node` | npm `EBADENGINE` 或运行时崩溃 |
-| npm dist-tags | `latest` / `next` / `alpha` 指向是否符合预期 | 更新到错误通道 |
+| Node engines | `resolve-dsh-release.mjs` 输出的 `enginesNode` / `nodeSatisfies` | npm `EBADENGINE` 或运行时崩溃 |
+| npm dist-tags | 同一输出的 `distTags` / `matchedTags`；`newest` 取全部 tag 中最高 semver | 更新到错误通道或过期版本 |
 | 包内路径 | 客户端 bundle 是否仍在 `lib/client.js` | 补丁找不到文件 |
 | Edge app 模式 | `--app`、`--user-data-dir`、`--disable-background-mode`、`--start-maximized` 是否仍生效 | 出现地址栏 / 关窗不退 / 关窗即退 / 未最大化 |
 | Windows 进程树 | `taskkill /T /F` 是否仍能清理 cmd+node | 关窗后端口仍被占用 |
 | DSH_HOME/profile | profile 结构、凭据位置是否变化 | 启动后无模型/无历史 |
 | 浏览器 localStorage | 固定 origin 是否变化 | UI 偏好重置 |
+
+版本发现规则（2026-12-26 起）：`update-dsh.vbs` 传 `-Channel newest`。
+`resolve-dsh-release.mjs` 每次运行都查询 npm 的当前 `dist-tags`（不是只看
+`latest`，也不是只看 `next`），用 DSH 安装内的 `semver` 按 semver 排序取最高
+版本，因此会自动跟随 alpha/beta/RC、稳定版、新的 tag 名和未来版本号；
+若所有 tag 都不可用，才回退到已发布 `versions` 列表的最高版本。
+同时动态读取该目标的 `engines.node` 并核对当前 Node——不写死“next/alpha 至少
+24.22.3”。目标 Node 不满足时更新器以 exit 1 延后，不替换安装。
+`-Channel latest|next|alpha` 仍可用于手动固定通道；固定的 `latest` 标签是
+0.3.0-rc.4，并不等于全通道最高版。例：2026-12-26 `newest` 解析为
+`0.4.0-alpha.1`（matchedTags=`alpha`），当前 Node 24.22.3 满足要求。
+修改解析逻辑后先跑 `node resolve-dsh-release.test.mjs`。
 
 ---
 
@@ -202,12 +217,11 @@ DSH 客户端补丁目标：
 ```powershell
 node -v
 dsh --version
-npm view @deepseek-ai/dsh@next version
-npm view @deepseek-ai/dsh@next engines.node
+node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channel newest
 ```
 
-2. 确认 Node 满足目标通道的 engines。当前 next/alpha 要求 `^24.22.3 || >=26.13.1`。
-   `verify-launcher.ps1` 目前把 next/alpha 的最低 Node 写死为 `24.22.3`；如果 npm engines 变化，同步更新自检脚本。
+2. 确认上述 `nodeSatisfies=true`。`verify-launcher.ps1` 已改为调用同一个解析器
+   动态读取目标 `engines.node`，不再硬编码最低 Node 版本。
 3. 关闭所有 DSH 窗口，确认没有残留服务：
 
 ```powershell
@@ -346,7 +360,7 @@ node check-patch.mjs
   声明必须经评估+批准，绝不自动）、`allow-disable`（接受暂缺，更新优先）、
   `ignore`（不参与判定，如长期禁用的 dshmarket）。
 - 闸门自身出错（node 缺失、评估器异常）→ 更新延后（fail-closed），记 WARN。
-- 手动强制更新：`update-dsh.ps1 -Channel next -SkipGate`（记 WARN；只在
+- 手动强制更新：`update-dsh.ps1 -Channel newest -SkipGate`（记 WARN；只在
   明确知道后果时用）。
 - 闸门只判**版本声明**；声明覆盖但 API 已变的情况由每日任务的升级指引
   比对兜底（预测性检查在更新落地前/后都会做）。
@@ -420,7 +434,7 @@ powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DS
 
 补充检查：
 
-- [ ] `update-dsh.ps1 -CheckOnly -Channel next` 能正确报版本。
+- [ ] `update-dsh.ps1 -CheckOnly -Channel newest` 能正确报版本。
 - [ ] DSH 运行时触发更新，日志写 `deferred`，不替换文件。
 - [ ] 关闭窗口后，日志出现 `update check spawned after close`。
 - [ ] 更新成功后，`ui-patch.log` 出现 `applied` 或 `already`。
@@ -428,7 +442,7 @@ powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DS
 - [ ] `verify-launcher.ps1` 的 compaction 三项全 PASS。
 - [ ] `verify-launcher.ps1` 的 compat gate 三项全 PASS，且无 pending decision。
 - [ ] 闸门演练：`compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly` 报 BLOCKED 且不写文件。
-- [ ] `verify-launcher.ps1` 的 plugin update files/policy 与 engines evaluator tests 全 PASS。
+- [ ] `verify-launcher.ps1` 的 plugin update files/policy、engines evaluator tests、release resolver tests 全 PASS。
 - [ ] `update-plugins.ps1 -ReportOnly` 列出各 registry 插件版本（up to date 或 available）。
 
 ---
@@ -493,6 +507,7 @@ powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DS
 | 2026-12-15 | 0.3.0-rc.1 | 24.22.3 | 关窗后立即重开的 EBUSY 竞态防护：updater 安装期间写 `update.lock`（pid+startedAt），`launcher.cjs` 启动时若锁存活则每秒轮询等其消失（上限 5 分钟，15 分钟以上或 pid 已死的锁视为陈旧并忽略） | 通过（单测） |
 | 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | 闸门评估器对齐 loader 语义：`semver.satisfies(..., { includePrerelease: true })`（`*` 接受 0.3.0-rc.2，修复对 cost-meter 1.9.117 的 false-block）；peer 的 `workspace:*`/`workspace:^`/`workspace:~` 按运行版本处理；新增回归测试 `check-engines.test.mjs` | 通过（12 用例） |
 | 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | registry 插件自动更新接入 updater：`update-plugins.ps1` + `plan-plugin-updates.mjs` + `plugin-update-policy.json`（dsh-cost-meter / dshmarket = auto）；`dsh plugin add --save-exact` 安装、备份+回滚、保持启用状态；隔离 DSH_HOME 实测 dshmarket 1.88.1→1.88.2，bundles 未被改 | 通过 |
+| 2026-12-26 | 0.3.0-rc.5 | 24.22.3 | `newest` 动态版本选择：新增 `resolve-dsh-release.mjs` + 15 项单测；计划任务/关窗钩子统一走 `resolve-dsh-release.mjs`；`newest` 取全 dist-tags 最高 semver；安装改为解析出的确切版本；动态校验目标 `engines.node`；自检与状态面板接入 | 通过（15 用例；CheckOnly 解析 `0.4.0-alpha.1`，Node 满足，闸门干跑按预期拦 3 个自制插件，未安装） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
@@ -500,13 +515,14 @@ powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DS
 
 ## 11. 回滚
 
-回退 DSH 到稳定通道：
+回退 DSH 到稳定通道（先手动装 `latest`，并把 `update-dsh.vbs` 的 `-Channel newest`
+改为 `-Channel latest`；只固定 `next`/`alpha` 也可以这样改）：
 
 ```powershell
 npm install -g @deepseek-ai/dsh@latest --no-fund --no-audit
 ```
 
-把 `update-dsh.vbs` 的 `-Channel next` 改回 `-Channel alpha`（或 `latest`）。
+不要在回退时保留 `newest`：它下一次又会选择当前全通道最高版本。
 
 压缩后端插件：在 plugin_manager 里 disable/remove `@local/dsh-compaction-custom`
 即可整体回退到官方压缩；更新器的同步钩子发现插件目录不存在会自动跳过。
@@ -535,10 +551,11 @@ npm install -g @deepseek-ai/dsh@latest --no-fund --no-audit
 # 版本
 node -v
 dsh --version
-npm view @deepseek-ai/dsh dist-tags --json
+node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channel newest
 
-# next/alpha 要求
-npm view @deepseek-ai/dsh@next engines.node
+# 固定通道 / 解析器回归测试
+node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channel next
+node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.test.mjs"
 
 # 运行中的 DSH
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
@@ -551,11 +568,11 @@ Get-NetTCPConnection -LocalPort 3081 -State Listen
 # 自检
 powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\verify-launcher.ps1"
 
-# 只检查 next
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel next
+# 只检查当前 newest 目标
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel newest
 
-# 手动更新 next（必须先关闭所有 DSH）
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -Channel next
+# 手动更新 newest（必须先关闭所有 DSH；仍经过闸门）
+powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -Channel newest
 
 # 压缩 preset 补丁：手动重建 / 校验
 cd %DSH_FINANCE%\dsh-compaction-custom

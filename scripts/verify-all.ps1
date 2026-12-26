@@ -23,7 +23,7 @@ function Report([string]$Name, [string]$State, [string]$Detail) {
 }
 
 # 1. launcher self-check (includes UI anchors, compaction freshness, gate health)
-$vl = & $childShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'verify-launcher.ps1') -Channel next 2>&1
+$vl = & $childShell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $launcher 'verify-launcher.ps1') -Channel newest 2>&1
 $summary = @($vl) | Select-String -Pattern '^summary:' | Select-Object -Last 1
 if ($LASTEXITCODE -eq 0) {
     Report 'verify-launcher' 'PASS' $summary.Line

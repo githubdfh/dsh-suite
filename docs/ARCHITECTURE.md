@@ -11,21 +11,25 @@
   → 关窗时：停服 + 触发一次更新检查
 
 任务计划 DSH Harness Auto Update（登录+1min / 每天 10:00）
-  → update-dsh.vbs（-Channel next）
+  → update-dsh.vbs（-Channel newest）
   → update-dsh.ps1
-      1) npm view 比较版本（Compare-SemVer，预发布感知）
+      1) resolve-dsh-release.mjs：每次读 npm 当前全部 dist-tags，按 semver
+         取最高（含 alpha/beta/RC，不把 npm latest/next 当最高），并动态
+         核对目标 engines.node；回退规则与 15 项测试见 launcher 指南
       2) DSH 运行中 → defer（exit 2）
       3) compat-gate.ps1 兼容性闸门
            check-engines.mjs 按 Loader 规则评估全部非官方插件
            compat-policy.json：block / allow-disable / ignore
            block 不满足 → exit 4 + update-blocked.json（决策队列）
-      4) npm install -g @deepseek-ai/dsh@next
+      4) npm install -g @deepseek-ai/dsh@<解析出的确切版本>（防移动窗口竞态）
       5) patch-dsh-ui.ps1（窄屏侧边栏锚点补丁）
       6) node build-preset-patch.mjs（重建压缩 preset 补丁，版本戳）
       ※「已是最新」时也会做 6) 的过期自愈
 
 每日 10:05「插件兼容检查」（DSH schedule，报告发回指定会话）
   读 update.log / update-blocked.json / state.json
+  用 resolve-dsh-release.mjs --channel newest 动态得出当前全通道最高版本
+  （与更新器日志的 available、npm dist-tags 交叉核对，不写死任何版本号）
   D 被拦决策（优先）→ A 已升级 → B 待升级预测 → C 无变化
   读升级指引 + 扫插件源码 → 修复清单 → 用户批准 → Agent 修复
   → compat-gate -ReportOnly 复核 → 闸门自愈删决策文件 → 下次触发更新
@@ -77,8 +81,9 @@ launcher 目录内的 `start-web - 快捷方式.lnk`。
 - `check-patch.mjs` 的 YAML import、`check-engines.mjs` 的 semver import → DSH 安装内 node_modules
 - `compat-gate.ps1` 的 `-ProfileDir` 默认值 → `~/.dsh/profiles/web`
 - profile `package.json` 的 `link:` 规格 → 各组件目录
-- 计划任务 → `update-dsh.vbs`（通道写在 vbs 里）
+- 计划任务 → `update-dsh.vbs`（`-Channel newest`，写在 vbs 里；可手动改为 latest/next/alpha 固定通道）
 - 每日 schedule（id 见 suite.json）→ 决策文件 / state.json
+- 版本目标 → `launcher\resolve-dsh-release.mjs`（唯一版本发现入口）→ npm dist-tags / versions
 
 以上全部登记在 `suite.json`；`scripts/status.ps1` 一屏总览。
 
@@ -156,3 +161,7 @@ powershell -ExecutionPolicy Bypass -File scripts\export-machine-state.ps1
 - 凭据（`.credentials.yaml`）、日志、决策文件、机器状态一律不入库。
 - 每日 prompt 的**活体**在 DSH schedule 存储里，`docs/daily-task-prompt.md`
   只是参考副本；改 prompt 用 schedule_edit，改完重新 export。
+- 当前版本发现是动态的：`newest` 取**当前所有 dist-tags** 中的最高 semver。
+  2026-12-26 的观测是 `alpha=0.4.0-alpha.1`、`next=0.3.0-rc.5`、
+  `latest=0.3.0-rc.4`，所以 newest 目标是 `0.4.0-alpha.1`；下次 npm
+  标签/版本变化后无需改脚本或提示词里的版本号。

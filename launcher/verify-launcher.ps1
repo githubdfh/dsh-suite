@@ -14,8 +14,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('alpha', 'latest', 'next')]
-    [string]$Channel = 'next',
+    [ValidateSet('newest', 'alpha', 'latest', 'next')]
+    [string]$Channel = 'newest',
 
     [int]$Port = 3081
 )
@@ -72,14 +72,6 @@ if (-not $node) {
 } else {
     $nodeVersionText = (& node -v 2>$null).Trim()
     Add-Result 'Node.js' 'PASS' $nodeVersionText
-    if ($Channel -ne 'latest') {
-        $nodeVersion = [version]$nodeVersionText.TrimStart('v')
-        if ($nodeVersion -lt [version]'24.22.3') {
-            Add-Result 'channel Node engine' 'FAIL' 'next/alpha needs Node >= 24.22.3; upgrade Node first'
-        } else {
-            Add-Result 'channel Node engine' 'PASS' 'Node satisfies the current next/alpha minimum'
-        }
-    }
 }
 
 # 2. npm and installed package
@@ -126,6 +118,41 @@ if ($npmRoot) {
         }
     } else {
         Add-Result 'dsh command' 'FAIL' 'dsh was not found on PATH'
+    }
+}
+
+# 2b. dynamic release selection. `newest` considers every current npm dist-tag
+# and includes prereleases; never assume npm's `latest` tag is the highest.
+$resolverPath = Join-Path $dir 'resolve-dsh-release.mjs'
+if (-not (Test-Path -LiteralPath $resolverPath)) {
+    Add-Result 'release resolver' 'FAIL' 'resolve-dsh-release.mjs is missing'
+} elseif (-not $node -or -not $npmRoot) {
+    Add-Result 'release selection' 'WARN' 'node/npm root unavailable; cannot resolve the target release'
+} else {
+    $dshRootForRelease = Join-Path $npmRoot '@deepseek-ai\dsh'
+    $releaseLines = @(& $node.Source $resolverPath --channel $Channel --dsh-root $dshRootForRelease --json 2>&1 | ForEach-Object { "$_" })
+    $releaseCode = $LASTEXITCODE
+    if ($releaseCode -ne 0) {
+        $releaseDetail = (($releaseLines -join ' ') -replace '\s+', ' ').Trim()
+        Add-Result 'release selection' 'WARN' "could not resolve $Channel from npm (exit $releaseCode): $releaseDetail"
+    } else {
+        try {
+            $release = ($releaseLines -join "`n") | ConvertFrom-Json -ErrorAction Stop
+            $releaseTags = @($release.matchedTags) -join ','
+            if (-not $releaseTags) { $releaseTags = 'versions-fallback' }
+            Add-Result 'release selection' 'INFO' "channel=$Channel target=$($release.target) via tags=[$releaseTags]"
+            if ($release.enginesNode) {
+                if ($release.nodeSatisfies -eq $true) {
+                    Add-Result 'channel Node engine' 'PASS' "Node $($release.nodeVersion) satisfies $($release.enginesNode) for target $($release.target)"
+                } else {
+                    Add-Result 'channel Node engine' 'FAIL' "Node $($release.nodeVersion) does not satisfy $($release.enginesNode) for target $($release.target); upgrade Node before this update"
+                }
+            } else {
+                Add-Result 'channel Node engine' 'PASS' "target $($release.target) declares no Node engine constraint"
+            }
+        } catch {
+            Add-Result 'release selection' 'WARN' "resolver output unreadable: $($_.Exception.Message)"
+        }
     }
 }
 
@@ -405,6 +432,15 @@ if (-not (Test-Path -LiteralPath $pluginUpdater) -or -not (Test-Path -LiteralPat
                 Add-Result 'engines evaluator tests' 'PASS' 'check-engines.test.mjs'
             } else {
                 Add-Result 'engines evaluator tests' 'FAIL' 'check-engines.test.mjs failed'
+            }
+        }
+        $rtest = Join-Path $dir 'resolve-dsh-release.test.mjs'
+        if (Test-Path -LiteralPath $rtest) {
+            & node $rtest *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Add-Result 'release resolver tests' 'PASS' 'resolve-dsh-release.test.mjs'
+            } else {
+                Add-Result 'release resolver tests' 'FAIL' 'resolve-dsh-release.test.mjs failed'
             }
         }
     }

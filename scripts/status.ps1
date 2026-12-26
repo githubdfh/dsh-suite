@@ -24,6 +24,19 @@ $channel = (Select-String -LiteralPath $vbs -Pattern '-Channel\s+(\w+)').Matches
 Write-Host "channel:   $channel"
 $tags = npm view '@deepseek-ai/dsh' dist-tags --json 2>$null | ConvertFrom-Json
 Write-Host "dist-tags: latest=$($tags.latest) next=$($tags.next) alpha=$($tags.alpha)"
+$resolver = Join-Path $launcher 'resolve-dsh-release.mjs'
+if (Test-Path -LiteralPath $resolver) {
+    $resolverRaw = & node $resolver --channel newest --dsh-root $suite.dshRoot 2>$null
+    if ($LASTEXITCODE -eq 0 -and $resolverRaw) {
+        $newest = ($resolverRaw -join "`n") | ConvertFrom-Json
+        Write-Host "newest:    $($newest.target) (matched tags: $(@($newest.matchedTags) -join ', '))"
+        Write-Host "node:      $($newest.nodeVersion) vs target engines.node '$($newest.enginesNode)' -> satisfied=$($newest.nodeSatisfies)"
+    } else {
+        Write-Host 'newest:    unavailable (release resolver failed)'
+    }
+} else {
+    Write-Host 'newest:    unavailable (resolve-dsh-release.mjs missing)'
+}
 
 Section 'Repositories'
 $repos = @()

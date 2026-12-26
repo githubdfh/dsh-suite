@@ -5,8 +5,10 @@
   global @deepseek-ai/dsh install when it is safe to do so.
 
 .DESCRIPTION
-  Default channel is "latest". Use -Channel next for the newest release
-  candidate, or -Channel alpha for alpha builds.
+  The default selector is "newest": resolve-dsh-release.mjs reads npm's
+  current dist-tags and picks the highest semver across all of them, including
+  alpha/beta/RC builds and future tag names. Use -Channel latest, next, or
+  alpha only when deliberately pinning a named channel.
 
   The update is skipped while any DSH Web server is running, because replacing
   the package under a live Node process can break lazily loaded modules. The
@@ -39,7 +41,8 @@
   Only report whether an update is available; never install.
 
 .PARAMETER Channel
-  npm dist-tag to follow: latest (default), next, or alpha.
+  newest (default): dynamically pick the highest semver among all current npm
+  dist-tags. latest, next, alpha: pin that dist-tag.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\update-dsh.ps1 -CheckOnly
@@ -49,8 +52,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('latest', 'next', 'alpha')]
-    [string]$Channel = 'latest',
+    [ValidateSet('newest', 'latest', 'next', 'alpha')]
+    [string]$Channel = 'newest',
 
     [switch]$CheckOnly,
 
@@ -314,22 +317,48 @@ try {
         throw "could not read the installed version from $packagePath"
     }
 
-    $latestRaw = & $npm.Source view "@deepseek-ai/dsh@$Channel" version --json 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        throw "npm view @deepseek-ai/dsh@$Channel failed"
+    # Resolve every selector through one helper. "newest" is dynamic: it
+    # inspects all current dist-tags on every run instead of assuming that the
+    # npm latest tag (or next) is the highest published version.
+    $resolver = Join-Path $PSScriptRoot 'resolve-dsh-release.mjs'
+    if (-not (Test-Path -LiteralPath $resolver)) {
+        throw 'resolve-dsh-release.mjs missing next to update-dsh.ps1'
     }
-    $latestLine = @($latestRaw | Where-Object { $_ -and $_.Trim() } | Select-Object -Last 1)
-    if ($latestLine.Count -eq 0) {
-        throw 'npm view returned no version'
+    $nodeCommand = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $nodeCommand) { throw 'node was not found on PATH' }
+    $dshRoot = Join-Path $npmRoot '@deepseek-ai\dsh'
+    $resolveResult = Invoke-NativeCapture -FilePath $nodeCommand.Source -ArgumentList @(
+        $resolver, '--channel', $Channel, '--dsh-root', $dshRoot, '--json'
+    )
+    if ($resolveResult.ExitCode -ne 0) {
+        $resolveTail = (@($resolveResult.Lines | Select-Object -Last 6) -join ' | ').Trim()
+        throw "release resolution failed (exit $($resolveResult.ExitCode)): $resolveTail"
     }
-    $latest = $latestLine[0].Trim().Trim('"')
+    try {
+        $resolvedRelease = (@($resolveResult.Lines) -join "`n") | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        throw "release resolution returned invalid JSON: $($_.Exception.Message)"
+    }
+    $latest = [string]$resolvedRelease.target
     if ($latest -notmatch '^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$') {
         throw "unexpected version from npm: $latest"
     }
 
+    $tagSummary = @($resolvedRelease.distTags.PSObject.Properties | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' '
+    $matchedTags = @($resolvedRelease.matchedTags) -join ','
     Write-Log "check: installed=$current channel=$Channel available=$latest"
+    Write-Log "release selection: target=$latest matchedTags=$matchedTags selection=$($resolvedRelease.selection) dist-tags=[$tagSummary]"
+    if ($resolvedRelease.engineLookupError) {
+        Write-Log "node engine lookup failed: $($resolvedRelease.engineLookupError)" 'WARN'
+    } elseif ($resolvedRelease.enginesNode) {
+        Write-Log "node engine check: current=$($resolvedRelease.nodeVersion) target=$latest requires=$($resolvedRelease.enginesNode) satisfied=$($resolvedRelease.nodeSatisfies)"
+    }
 
     $dshUpdateAvailable = (Compare-SemVer $current $latest) -lt 0
+    if ($dshUpdateAvailable -and $resolvedRelease.enginesNode -and $resolvedRelease.nodeSatisfies -eq $false) {
+        Write-Log "update deferred: Node $($resolvedRelease.nodeVersion) does not satisfy target $latest engines.node '$($resolvedRelease.enginesNode)'" 'WARN'
+        exit 1
+    }
     $profileDir = Join-Path $env:USERPROFILE '.dsh\profiles\web'
 
     if (-not $dshUpdateAvailable) {
@@ -409,9 +438,12 @@ try {
         }
     }
 
-    Write-Log "updating $current -> $latest via npm install -g @deepseek-ai/dsh@$Channel"
+    # Install the exact version the gate evaluated. This also closes the race
+    # where a moving selector could change between resolution and install.
+    $installSpec = "@deepseek-ai/dsh@$latest"
+    Write-Log "updating $current -> $latest via npm install -g $installSpec"
     $installStartedAt = Get-Date
-    $installResult = Invoke-NativeCapture -FilePath $npm.Source -ArgumentList @('install', '-g', "@deepseek-ai/dsh@$Channel", '--no-fund', '--no-audit', '--loglevel=error')
+    $installResult = Invoke-NativeCapture -FilePath $npm.Source -ArgumentList @('install', '-g', $installSpec, '--no-fund', '--no-audit', '--loglevel=error')
     if ($installResult.ExitCode -ne 0) {
         $tail = (@($installResult.Lines | Select-Object -Last 12) -join ' | ').Trim()
         $elapsed = [int]((Get-Date) - $installStartedAt).TotalSeconds

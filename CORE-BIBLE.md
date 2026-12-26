@@ -2,14 +2,14 @@
 
 > **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
 > 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
-> 最后校准：2026-12-19 · DSH `0.3.0-rc.4` · channel `next`。
+> 最后校准：2026-12-26 · installed DSH `0.3.0-rc.5` · 更新选择器 `newest`（当前目标 `0.4.0-alpha.1`）。
 
 ## 1. 这是什么
 
 DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，由三部分与一个每日任务组成：
 
 - **launcher**：`wscript → launcher.cjs → dsh web :3081 → Edge 无地址栏窗口`；关窗停服并触发一次更新检查。
-- **update 管线**：next 通道检查更新 → 兼容性闸门 → npm install → UI 锚点补丁 → compaction preset 补丁重建 → registry 插件更新（dsh-cost-meter / dshmarket）。
+- **update 管线**：`newest` 动态选版本（全 dist-tags 最高 semver）→ 兼容性闸门 → npm install 确切版本 → UI 锚点补丁 → compaction preset 补丁重建 → registry 插件更新（dsh-cost-meter / dshmarket）。
 - **compaction**：分层检查点压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）：模型按价值分级写交接，
   引擎再逐字附加「用户消息原文」与「已加载技能原文」两类台账；preset 值 `thresholdRatio 0.5` / `retainRatio 0.12`。
   原始工具输出由 DSH 原生 spill-policy + tool-result-pruner 治理，不另装第三方上下文插件。
@@ -41,8 +41,8 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 
 ## 3. 今天的事实（基线，必须与新报告对比）
 
-- DSH 安装：`0.3.0-rc.4`；dist-tags：`latest=0.3.0-rc.4`、`next=0.3.0-rc.4`、`alpha=0.3.0-alpha.1`。
-- **通道 `next`**：写在 `launcher\update-dsh.vbs` 的 `-Channel next`。
+- DSH 安装：`0.3.0-rc.5`；2026-12-26 观测 dist-tags：`latest=0.3.0-rc.4`、`next=0.3.0-rc.5`、`alpha=0.4.0-alpha.1`；`newest` 动态解析为 `0.4.0-alpha.1`（matchedTags=`alpha`）。
+- **选择器 `newest`**：写在 `launcher\update-dsh.vbs` 的 `-Channel newest`；`launcher\resolve-dsh-release.mjs` 每次从 npm 当前全部 dist-tags 取最高 semver（不把 `latest`/`next` 标签当最高），并动态核对目标 `engines.node`。`-Channel latest|next|alpha` 仍可手动固定通道。
 - Windows 计划任务 **`DSH Harness Auto Update`**：登录后 1 分钟 + 每天 10:00 → `update-dsh.vbs` → `update-dsh.ps1`。
 - DSH schedule **`插件兼容检查`**：id `schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11`，每天 10:05 Asia/Shanghai，
   投递到本会话 `<this-session>`；prompt 的**活体**在 DSH schedule 存储，
@@ -50,25 +50,28 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
 - 最新已知良好快照：`snapshots/20261223-160314-0.3.0-rc.4.json`（compaction 1.1.0 分层检查点验证通过；历史快照见 `snapshots/`）。
-- 第三方插件现状（2026-12-19）：dsh-cost-meter **1.9.120**（registry；`engines.dsh: "*"`）；
-  dshmarket **1.88.5**（peer 含 `^0.3.0-alpha.1`，用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
+- 第三方插件现状（2026-12-26）：dsh-cost-meter 已装 **1.9.126**（registry；实际 `engines.dsh: "*"`），npm 已有 **1.9.127**；
+  dshmarket 已装 **1.88.11**（用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
 - 自制插件版本：peak-valley 1.2.5、reportkit 0.8.3、compaction 1.1.0。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
 
 ```
-npm view @deepseek-ai/dsh@<channel> → Compare-SemVer
+resolve-dsh-release.mjs --channel <channel>
+  ├─ newest 取当前全部 dist-tags 最高 semver（含预发布；fixed 通道按 tag），并读目标 engines.node
+  ├─ Node 不满足目标 engines.node → exit 1，不安装
   ├─ 已是最新 → compaction 版本戳过期自愈；若无 DSH 运行 → update-plugins.ps1（registry 插件更新）；exit 0
   ├─ -CheckOnly → 报可用版本 + 闸门干跑 + 插件更新计划（ReportOnly）；exit 3 / 0
   ├─ DSH 在运行（node 进程命令行匹配 dsh\lib\bin.js）→ 有 DSH 更新时 exit 2；只差插件更新时 log 后 exit 0
   ├─ compat-gate.ps1 -TargetVersion <latest>  → exit 4 = 拦下；exit 2/1 = 闸门自身出错 → 更新延后
-  └─ npm install -g @deepseek-ai/dsh@<channel>
+  └─ npm install -g @deepseek-ai/dsh@<解析出的确切版本>
        → patch-dsh-ui.ps1（UI 锚点补丁；失败 WARN）
        → build-preset-patch.mjs（compaction preset 重建，强制；失败 WARN）
        → update-plugins.ps1（dsh plugin add：registry 插件最新兼容版；失败回滚；保持启用状态）
 ```
 
 - **退出码**：0 = 已最新/成功；1 = 错误/闸门出错延后；2 = DSH 运行中延后；3 = CheckOnly 有更新；4 = **兼容性闸门拦下**（`update-blocked.json` 已排队）。
+- **动态版本选择** `resolve-dsh-release.mjs`：`newest` 每次读 npm 当前全部 `dist-tags`，按 DSH 安装内 semver 取最高（alpha/beta/RC 均参与，未来 tag 名也自动纳入）；不是 npm `latest`，也不是 `next`。无有效 tag 才回退 `versions` 最高。固定 `latest|next|alpha` 仍可用。解析后还读目标 `engines.node`，当前 Node 不满足则 exit 1 延后。`npm install` 用解析出的确切版本，避免移动选择器在闸门后变化；`node resolve-dsh-release.test.mjs` 15 项回归。
 - **闸门** `compat-gate.ps1`：调 `check-engines.mjs <target> <profileDir> <dshRoot>` 得到每个非官方插件对目标版本的满足性；
   按 `compat-policy.json` 处置：`block` → 挡；`allow-disable` → 放行但该插件会被 DSH 拒载（报告 degraded）；`ignore` → 不判。
   挡下时写 `update-blocked.json`（`target`/`blockedAt`/`plugins[]`/`degraded[]`/`profile`）；**放行时自动删除过期决策文件（自愈）**；
@@ -111,7 +114,7 @@ npm view @deepseek-ai/dsh@<channel> → Compare-SemVer
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\status.ps1            # 一屏总览（版本/通道/各仓库 HEAD/闸门/补丁新鲜度/任务）
-powershell -ExecutionPolicy Bypass -File scripts\verify-all.ps1        # 跨组件验证（28 项自检 + check-patch + 闸门干跑 + 仓库清洁）
+powershell -ExecutionPolicy Bypass -File scripts\verify-all.ps1        # 跨组件验证（自检含动态版本解析 + check-patch + 闸门干跑 + 仓库清洁）
 powershell -ExecutionPolicy Bypass -File scripts\snapshot.ps1 -Label "…"  # 已知良好组合（DSH × 各仓库 HEAD × 策略/任务哈希）
 powershell -ExecutionPolicy Bypass -File scripts\export-machine-state.ps1 # 刷新 machine-state + docs/daily-task-prompt.md
 powershell -ExecutionPolicy Bypass -File scripts\relocate-launcher.ps1    # 一次性迁移（已完成；保留备查）
@@ -119,12 +122,12 @@ powershell -ExecutionPolicy Bypass -File scripts\relocate-launcher.ps1    # 一�
 # 闸门单独用
 powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Quick Launcher\compat-gate.ps1" -TargetVersion 0.4.0 -ReportOnly
 # 更新器干跑
-powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel next
+powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel newest
 ```
 
 ## 8. 每次 DSH 升级后（收尾清单）
 
-- [ ] 更新日志 / 闸门 / 每日报告确认已装版本；`verify-launcher.ps1` 28 项 PASS（含 compaction freshness/coverage/structure、gate dry-run、UI 锚点）。
+- [ ] 更新日志 / 闸门 / 每日报告确认已装版本；`verify-launcher.ps1` PASS=32/WARN=0/FAIL=0（含动态版本解析、compaction freshness/coverage/structure、gate dry-run、UI 锚点；离线时 release selection 会 WARN）。
 - [ ] 所有非官方 bundle 无 `error`、fiberPhase active（`plugin_manager list_bundles/list_plugins`）。
 - [ ] `snapshot.ps1` 记录组合 → `export-machine-state.ps1` → 三个相关仓库 commit（peak-valley 还要 push）。
 - [ ] 更新 `suite.json` 的 `dshRoot`/版本相关登记（如需要）、`state.json` 回写。

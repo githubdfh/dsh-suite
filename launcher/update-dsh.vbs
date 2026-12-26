@@ -11,5 +11,5 @@ If Not fso.FileExists(ps) Then
     ps = shell.ExpandEnvironmentStrings("%SystemRoot%") & "\System32\WindowsPowerShell\v1.0\powershell.exe"
 End If
 
-command = """" & ps & """ -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & dir & "\update-dsh.ps1"" -Channel next"
+command = """" & ps & """ -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File """ & dir & "\update-dsh.ps1"" -Channel newest"
 shell.Run command, 0, True
