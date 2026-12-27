@@ -411,7 +411,7 @@ if (-not (Test-Path -LiteralPath $pluginUpdater) -or -not (Test-Path -LiteralPat
     if (Test-Path -LiteralPath $pluginPolicy) {
         try {
             $pp = Get-Content -Raw -LiteralPath $pluginPolicy -Encoding UTF8 | ConvertFrom-Json
-            $auto = @($pp.plugins.PSObject.Properties | Where-Object { $_.Value -eq 'auto' } | ForEach-Object { $_.Name })
+            $auto = @($pp.plugins.PSObject.Properties | Where-Object { $_.Value -eq 'auto' -or ($_.Value -and $_.Value.mode -eq 'auto') } | ForEach-Object { $_.Name })
             if ($auto.Count -gt 0) {
                 Add-Result 'plugin update policy' 'PASS' ("auto: " + ($auto -join ', '))
             } else {
@@ -441,6 +441,15 @@ if (-not (Test-Path -LiteralPath $pluginUpdater) -or -not (Test-Path -LiteralPat
                 Add-Result 'release resolver tests' 'PASS' 'resolve-dsh-release.test.mjs'
             } else {
                 Add-Result 'release resolver tests' 'FAIL' 'resolve-dsh-release.test.mjs failed'
+            }
+        }
+        $ptest = Join-Path $dir 'plan-plugin-updates.test.mjs'
+        if (Test-Path -LiteralPath $ptest) {
+            & node $ptest *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Add-Result 'plugin update planner tests' 'PASS' 'plan-plugin-updates.test.mjs'
+            } else {
+                Add-Result 'plugin update planner tests' 'FAIL' 'plan-plugin-updates.test.mjs failed'
             }
         }
     }

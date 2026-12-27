@@ -2,17 +2,17 @@
 
 > **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
 > 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
-> 最后校准：2026-12-26 · installed DSH `0.4.0-alpha.1` · 更新选择器 `newest`（当前目标同为 `0.4.0-alpha.1`）。
+> 最后校准：2026-12-27 · installed DSH `0.4.0-alpha.2` · 更新选择器 `newest`（当前目标 `0.4.0-rc.1`，等待下次更新；peak-valley 1.2.7 已 active）。
 
 ## 1. 这是什么
 
 DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，由三部分与一个每日任务组成：
 
 - **launcher**：`wscript → launcher.cjs → dsh web :3081 → Edge 无地址栏窗口`；关窗停服并触发一次更新检查。
-- **update 管线**：`newest` 动态选版本（全 dist-tags 最高 semver）→ 兼容性闸门 → npm install 确切版本 → UI 锚点补丁 → compaction preset 补丁重建 → registry 插件更新（dsh-cost-meter / dshmarket）。
-- **compaction**：分层检查点压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）：模型按价值分级写交接，
+- **update 管线**：`newest` 动态选版本（全 dist-tags 最高 semver）→ 兼容性闸门 → npm install 确切版本 → UI 锚点补丁 → compaction preset 补丁重建 → profile 插件更新（npm registry：dsh-cost-meter / dshmarket；GitHub release+镜像：dsh-live-compact）。
+- **compaction（源码保留，当前 profile 未安装）**：分层检查点压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）：模型按价值分级写交接，
   引擎再逐字附加「用户消息原文」与「已加载技能原文」两类台账；preset 值 `thresholdRatio 0.5` / `retainRatio 0.12`。
-  原始工具输出由 DSH 原生 spill-policy + tool-result-pruner 治理，不另装第三方上下文插件。
+  2026-12-26 起实际 Web profile 改为安装第三方 `dsh-live-compact`（当时 1.3.1）；本仓库的生成补丁仍按程序维护，不能据此误认为它已加载。
 - **每日 10:05「插件兼容检查」**：决策循环的评估 + 用户批准环节（DSH schedule，报告发回固定会话）。
 
 本仓库 `dsh-suite` 是**核心 monorepo**：`launcher/` 与 `dsh-compaction-custom/`
@@ -48,11 +48,10 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   投递到本会话 `<this-session>`；prompt 的**活体**在 DSH schedule 存储，
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
-- 闸门策略 `compat-policy.json`：3 个自制插件 + cost-meter = `block`；**dshmarket = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。
+- 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter` = `block`；**`dshmarket` = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
 - 最新已知良好快照：`snapshots/20261226-121351-0.4.0-alpha.1.json`（DSH 0.4.0-alpha.1 + peak-valley 1.2.6 + reportkit 0.8.4 + compaction 1.1.1）。
-- 第三方插件现状（2026-12-26）：dsh-cost-meter 已装 **1.9.127**（registry；实际 `engines.dsh: "*"`）；
-  dshmarket 已装 **1.88.11**（用户禁用、不在 profile bundles 里）。**每次日报要查这两个 npm 最新版并核对更新**。
-- 自制插件版本：peak-valley 1.2.6、reportkit 0.8.4、compaction 1.1.1。
+- 第三方插件现状（2026-12-27）：dsh-cost-meter **1.9.130**（registry；`engines.dsh:"*"`）；dsh-live-compact **1.3.1**（官方镜像 tarball；GitHub/镜像已有稳定版 1.3.2，已加入 `plugin-update-policy.json`，下次无 DSH 运行时自动升级）；dshmarket **1.89.0**（用户禁用、不在 profile bundles 里；npm latest 1.89.1，策略 auto 只更新依赖、不改启用状态）。
+- 插件版本：peak-valley **1.2.7**（`std:timer` 修复，现已重新组合并 active）、reportkit **0.8.4**、compaction 源码 **1.1.1**（当前 profile 未安装）。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
 
@@ -81,7 +80,7 @@ resolve-dsh-release.mjs --channel <channel>
   `…narrowExpanded:false,rightbar:widths.rightbar` → `true`（**锚点字符串在 patch-dsh-ui.ps1 与 verify-launcher.ps1 各有一份，必须同步改**）。
 - **compaction 补丁**：`build-preset-patch.mjs` 头部写 `# Source DSH version: <ver>`；生成物逐字复制 5 个 preset 的插件列表，只换压缩行；
   自动发现 preset（已知 5 个必须存在）。`已是最新` 时若戳 ≠ 安装版本也会重建；`-CheckOnly` 下只报不写。
-- **registry 插件更新** `update-plugins.ps1`：`plugin-update-policy.json` 里 `auto` 的插件（dsh-cost-meter、dshmarket）由 `plan-plugin-updates.mjs` 查 npm latest 并用 loader 规则验证候选版本 → 兼容才装；通过 `dsh plugin --profile web add <pkg>@<ver> --save-exact`（与 plugin_manager 同一 pnpm 路径）；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**（dshmarket 保持 disabled）。不兼容候选只记 WARN 跳过。只在无 DSH 运行时执行（持有 update.lock）。
+- **profile 插件更新** `update-plugins.ps1`：`plugin-update-policy.json` 的 registry 项（dsh-cost-meter、dshmarket）由 `plan-plugin-updates.mjs` 查 npm latest；对象 `source:"github-release"` 项（dsh-live-compact）查稳定 GitHub Release，并核对官方镜像 tarball 的 `.sha256` 和包内清单。均用 loader 规则验证候选版本 → 兼容才装；registry 用 `<pkg>@<ver>`、镜像项用 tarball URL，经 `dsh plugin --profile web add <installSpec> --save-exact`（与 plugin_manager 同一 pnpm 路径）；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**（dshmarket 保持 disabled）。不兼容/校验失败只记 WARN 或 error，不安装。只在无 DSH 运行时执行（持有 update.lock）。
 - 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\dsh-suite\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
 
 ## 5. 决策循环（闸门 → 每日检查 → 你批准 → 修复 → 放行）
@@ -150,6 +149,8 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 - **`relocate.pending` 旧标志**已在迁移完成后删除；`relocation.log` 可留作历史。
 - **dshmarket**：用户长期禁用，闸门 `ignore`；不要因为"兼容了"就擅自启用。
 - **重建 DSH 安装包内的文件**（UI 补丁）在下次升级后被覆盖，由更新器自动重打，无需手工。
+- **闸门 clear ≠ 运行时 active**：2026-12-27 的 alpha.2 升级中，peak-valley 1.2.6 声明范围通过闸门，却因 timer 服务键在 alpha.2 从 `timer` 改为 `std:timer` 而 `fiberPhase=pending`。日报必须读 `plugin_manager list_plugins` 的实际 fiber，不能只看闸门/启动器自检。修复版 1.2.7 的来源见 peak-valley CHANGELOG。
+- **dsh-live-compact 发布快于 npm**：npm latest 停在 1.3.0，官方 GitHub release/镜像已到 1.3.2。不能再拿 npm latest 当它的新版判断；`plugin-update-policy.json` 用 `github-release` 对象取稳定 tag、核对镜像 `.tgz` 的 `.sha256` 与包内 manifest 后再更新。校验和与包同域，能防损坏/错包，不是独立供应链签名。
 
 ## 10. 文档地图
 

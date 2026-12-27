@@ -47,7 +47,7 @@
   -> npm install -g @deepseek-ai/dsh@<解析出的确切版本>
   -> patch-dsh-ui.ps1                  （重新应用窄屏侧边栏补丁）
   -> node build-preset-patch.mjs       （重建压缩后端的 preset 补丁，见 6.4）
-  -> update-plugins.ps1                （registry 插件升级：dsh-cost-meter / dshmarket，见 6.6）
+  -> update-plugins.ps1                （profile 插件升级：npm registry + GitHub release 镜像，见 6.6）
 ```
 
 另外，启动器窗口关闭后也会触发一次同样的检查。
@@ -83,9 +83,10 @@ update-plugins / relocate）使用同一引擎的 `$PSHOME\pwsh.exe`；`verify-l
 | `compat-gate.ps1` | 更新前兼容性闸门：按策略拦下会拒载插件的目标版本 | 高 |
 | `check-engines.mjs` | 闸门评估器：按 Loader 规则判定 engines.dsh / peer 范围 | 中 |
 | `compat-policy.json` | 每个插件的闸门策略：block / allow-disable / ignore | 中 |
-| `update-plugins.ps1` | 升级 registry 安装的 profile 插件（`dsh plugin add`），带备份/回滚 | 高 |
-| `plan-plugin-updates.mjs` | 插件更新规划：npm latest vs installed + loader 规则兼容判定 | 中 |
-| `plugin-update-policy.json` | 哪些 registry 插件允许自动升级（`auto`） | 中 |
+| `update-plugins.ps1` | 升级 profile 插件（`dsh plugin add <installSpec>`），带备份/回滚 | 高 |
+| `plan-plugin-updates.mjs` | 插件更新规划：npm latest 或 GitHub release 镜像包校验 + loader 规则兼容判定 | 中 |
+| `plan-plugin-updates.test.mjs` | 规划器的 GitHub release/校验和/tar 清单回归测试 | 低 |
+| `plugin-update-policy.json` | 哪些 profile 插件允许自动升级（registry 用字符串 `auto`，GitHub release 用对象） | 中 |
 | `check-engines.test.mjs` | 闸门评估器回归测试（12 用例，`node check-engines.test.mjs`） | 低 |
 | `MAINTAINER-GUIDE.md` | 本文件 | 低 |
 | `verify-launcher.ps1` | 只读兼容性自检 | 低 |
@@ -375,41 +376,56 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion 0.4.0 -R
 powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标版本> -ReportOnly
 ```
 
-### 6.6 registry 插件自动更新
+### 6.6 profile 插件自动更新
 
-`dsh-cost-meter`、`dshmarket` 这类 npm registry 插件不随 DSH 本体走，但也要更新。
-更新器在**没有 DSH 运行**时顺带升级它们（与 DSH 更新同一窗口；当日本身已是
-latest 时也会检查），期间仍持有 `update.lock`，新启动的 launcher 会等待。
+`dsh-cost-meter`、`dshmarket` 这类 npm registry 插件，以及从官方镜像 tarball
+安装且发布快于 npm 的 `dsh-live-compact`，都不随 DSH 本体走。更新器在**没有
+DSH 运行**时顺带升级它们（与 DSH 更新同一窗口；当日本身已是 newest 时也会检查），
+期间仍持有 `update.lock`，新启动的 launcher 会等待。
 
 流程（`update-dsh.ps1` → `update-plugins.ps1`）：
 
 1. `plan-plugin-updates.mjs`：对 `plugin-update-policy.json` 里 `auto` 的插件
-   查 `npm view <name>@latest version`，与 `node_modules` 里已安装版本比较；
+   **registry 项**查 `npm view <name>@latest version`；**`source:"github-release"` 项**
+   查 GitHub `/releases/latest` 的稳定版 tag。两者都与 `node_modules` 里已安装版本比较。
    有新版本时取**候选版本的完整 manifest**（注意：`npm view pkg engines peerDependencies --json`
    在包没有 engines 时只回 peer 本身，不能用；必须 `npm view pkg@ver --json`），
    按 loader 规则判兼容（`engines.dsh` 优先；否则所有 `@deepseek-ai/dsh*` peer；
    `includePrerelease: true`）。
+   GitHub-release 项还要从 policy 指定的官方镜像下载 `.tgz` 与 `.sha256`，核对 SHA-256、
+   包内 `package/package.json` 的 name/version，并从该 manifest 判兼容；任何一项失败都是
+   planning error，不会进入安装。
 2. 兼容 → 先备份 profile 的 `package.json` / `pnpm-lock.yaml` / `pnpm-workspace.yaml`，
-   再 `dsh plugin --profile web add <plugin>@<ver> --save-exact`（与 plugin_manager
-   同一个 pnpm 入口）；失败则还原三个文件并 `dsh plugin ... install --frozen-lockfile` 恢复。
+   再 `dsh plugin --profile web add <installSpec> --save-exact`（与 plugin_manager
+   同一个 pnpm 入口）。registry 的 installSpec 是 `pkg@ver`；GitHub release 项是校验过的
+   镜像 tarball URL。失败则还原三个文件并 `dsh plugin ... install --frozen-lockfile` 恢复。
 3. **不改启用状态**：只改依赖版本与 lock；`dsh.profile.bundles` 保持原样（dshmarket
    继续 disabled、dsh-cost-meter 继续 enabled）。
 4. 不兼容的新版 → 记 WARN 跳过、不安装（等上游或我适配）。
-5. 日志（`update.log`）以 `plugin update:` 开头：`plugin dsh-cost-meter updated 1.9.117 -> 1.9.118`
+5. 日志（`update.log`）以 `plugin update:` 开头：`plugin dsh-cost-meter updated 1.9.129 -> 1.9.130`
    / `... is up to date (x)` / `... latest x is not compatible with DSH y [...]; skipped`。
+   GitHub release 项会写 `... updated 1.3.1 -> 1.3.2 via github-release`。
    DSH 在运行时会写 `plugin updates deferred: DSH server is running (PID …)`（exit 0）。
 
-策略：`plugin-update-policy.json` 的 `plugins` 对象，值为 `auto` 才自动升级；
+策略：`plugin-update-policy.json` 的 `plugins` 对象。registry 项为字符串 `auto`；
+镜像发布项为 `{ mode:"auto", source:"github-release", repository, artifactUrlTemplate,
+checksumUrlTemplate }`。当前 `dsh-live-compact` 指向
+`Tranquillitatis-Lab/dsh-live-compact` 的**稳定版** GitHub Release，并从
+`download.merkyorlynn.com/downloads/plugins/` 下载 `{version}.tgz` 和对应 `.sha256`。
+GitHub release 是版本来源，镜像与校验文件是安装/完整性来源；校验和与 tarball 同域，
+能发现下载损坏/错包，但不构成对镜像站独立的安全背书。
 新装第三方插件默认不列即不自动动。`-ReportOnly` 仅打印计划（`-CheckOnly` 会带上）。
-只作用于有版本号的 registry 依赖（`link:`/`file:`/git 跳过）。
+字符串 `auto` 只作用于有版本号的 registry 依赖（`link:`/`file:`/git 跳过）；
+GitHub-release 对象允许 `https:` 镜像依赖。`link:` 自制插件不在此机制内。
 
 演练（不动真 profile，用隔离 DSH_HOME）：
 
 ```powershell
 $env:DSH_HOME = "$env:TEMP\dsh-update-test-home"
-dsh plugin --profile test add dshmarket@1.88.1 --save-exact
-powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\test" -DshVersion 0.3.0-rc.2
-# 预期：plugin dshmarket: updating 1.88.1 -> 1.88.2 / updated ...
+dsh plugin --profile test add https://download.merkyorlynn.com/downloads/plugins/dsh-live-compact-1.3.1.tgz --save-exact
+pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\test" -DshVersion 0.4.0-alpha.2
+# 预期：plugin dsh-live-compact: updating 1.3.1 -> 1.3.2 via github-release / updated ...
+# DshVersion 取当前实际版本；测试结束删除临时 DSH_HOME，不要碰真实 profile。
 ```
 
 ---
@@ -509,6 +525,8 @@ powershell -ExecutionPolicy Bypass -File update-plugins.ps1 -ProfileDir "$env:DS
 | 2026-12-15 | 0.3.0-rc.2 | 24.22.3 | registry 插件自动更新接入 updater：`update-plugins.ps1` + `plan-plugin-updates.mjs` + `plugin-update-policy.json`（dsh-cost-meter / dshmarket = auto）；`dsh plugin add --save-exact` 安装、备份+回滚、保持启用状态；隔离 DSH_HOME 实测 dshmarket 1.88.1→1.88.2，bundles 未被改 | 通过 |
 | 2026-12-26 | 0.3.0-rc.5 | 24.22.3 | `newest` 动态版本选择：新增 `resolve-dsh-release.mjs` + 15 项单测；计划任务/关窗钩子统一走 `resolve-dsh-release.mjs`；`newest` 取全 dist-tags 最高 semver；安装改为解析出的确切版本；动态校验目标 `engines.node`；自检与状态面板接入 | 通过（15 用例；CheckOnly 解析 `0.4.0-alpha.1`，Node 满足，闸门干跑按预期拦 3 个自制插件，未安装） |
 | 2026-12-26 | 0.4.0-alpha.1 | 24.22.3 | 放宽三个自制插件 `engines.dsh` 并保留 0.3.x；compaction 生成器显式写 `retainTail: true`；`newest` 自动更新成功（闸门 clear、UI 补丁 ensured、compaction regenerated 到 alpha.1、dsh-cost-meter 1.9.126→1.9.127） | 通过（verify P32 WARN0 FAIL0；reportkit 18/18；compaction 13/13、alpha.1 依赖树复测） |
+| 2026-12-26 | 0.4.0-alpha.2 | 24.22.3 | `newest` 更新到 alpha.2；UI 补丁 ensured；compaction patch 重建；插件检查时 dsh-cost-meter 已为 1.9.130 | 更新成功；随后发现 peak-valley 1.2.6 因 timer→std:timer 迁移处于 pending |
+| 2026-12-27 | 0.4.0-alpha.2 | 24.22.3 | peak-valley 1.2.7 注入 `std:timer`；兼容策略与日检清单改为实际 profile 对象（compaction-custom 未装、dsh-live-compact 启用）；插件更新器新增 GitHub stable+镜像+校验和来源，隔离 DSH_HOME 实测 1.3.1→1.3.2 | 通过（peak-valley active；规划器回归测试；隔离升级恢复 bundle 列表） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
@@ -557,6 +575,7 @@ node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channe
 # 固定通道 / 解析器回归测试
 node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channel next
 node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.test.mjs"
+node "$env:LOCALAPPDATA\DSH Win Quick Launcher\plan-plugin-updates.test.mjs"
 
 # 运行中的 DSH
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |

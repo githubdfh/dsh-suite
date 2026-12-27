@@ -231,10 +231,11 @@ function Sync-CompactionPreset {
     }
 }
 
-# Upgrade the registry-installed profile plugins (plugin-update-policy.json:
-# dsh-cost-meter, dshmarket) through the documented `dsh plugin add` pnpm path.
+# Upgrade profile plugins listed in plugin-update-policy.json (npm registry:
+# dsh-cost-meter, dshmarket; verified GitHub-release mirror tarball:
+# dsh-live-compact) through the documented `dsh plugin add` pnpm path.
 # update-plugins.ps1 plans against $DshVersion with the loader's own semver
-# rule, skips incompatible candidates, and preserves each plugin's
+# rule, skips incompatible/failed candidates, and preserves each plugin's
 # enabled/disabled choice. Only call while no DSH server is running — the
 # caller holds update.lock around it, so a launcher started meanwhile waits.
 function Update-RegistryPlugins {

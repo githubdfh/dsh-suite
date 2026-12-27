@@ -1,10 +1,19 @@
 {
   "plugins": {
     "dsh-cost-meter": "auto",
-    "dshmarket": "auto"
+    "dshmarket": "auto",
+    "dsh-live-compact": {
+      "mode": "auto",
+      "source": "github-release",
+      "repository": "Tranquillitatis-Lab/dsh-live-compact",
+      "artifactUrlTemplate": "https://download.merkyorlynn.com/downloads/plugins/dsh-live-compact-{version}.tgz",
+      "checksumUrlTemplate": "https://download.merkyorlynn.com/downloads/plugins/dsh-live-compact-{version}.tgz.sha256"
+    }
   },
   "_notes": [
-    "auto = the updater may upgrade this registry plugin when a newer compatible version exists (DSH closed)",
+    "string auto = registry plugin: npm @latest, then install <name>@<version>",
+    "object mode:auto + source:github-release = stable GitHub release tag is the version source; policy-selected mirror tarball is verified against its .sha256 and its own package.json before compatibility is checked; install the tarball URL",
+    "dsh-live-compact is on the official mirror one release ahead of npm, so it uses github-release rather than npm @latest",
     "anything not listed here is left alone",
     "the plugin's enabled/disabled state (dsh.profile.bundles) is never changed by the updater",
     "compatibility is evaluated with the DSH loader's own rules for the candidate version"

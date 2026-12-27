@@ -3,8 +3,8 @@
   "plugins": {
     "@local/dsh-peak-valley": "block",
     "@local/dsh-plugin-reportkit": "block",
-    "@local/dsh-compaction-custom": "block",
     "dsh-cost-meter": "block",
+    "dsh-live-compact": "block",
     "dshmarket": "ignore"
   },
   "_modes": {

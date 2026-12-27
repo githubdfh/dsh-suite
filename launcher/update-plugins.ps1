@@ -1,8 +1,8 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Update registry-installed (non-official) profile plugins to their latest
-  compatible npm version while DSH is not running.
+  Update non-official profile plugins listed in plugin-update-policy.json while
+  DSH is not running (registry latest, or a verified GitHub-release tarball).
 
 .DESCRIPTION
   Called by update-dsh.ps1 after a successful DSH update and on up-to-date
@@ -10,14 +10,16 @@
   around this call, so a launcher started meanwhile waits for it.
 
   Steps per plugin listed as "auto" in plugin-update-policy.json:
-    1. plan-plugin-updates.mjs asks npm for @latest and compares with the
-       installed version; new versions are checked for DSH compatibility with
-       the loader's own rule (engines.dsh, else dsh peers, prereleases
-       included). Incompatible candidates are skipped with a log line.
+    1. plan-plugin-updates.mjs resolves the candidate version (npm @latest for
+       registry plugins, or the latest stable GitHub release for an object
+       policy entry), verifies a mirror tarball's SHA-256 and package.json when
+       source is github-release, and checks DSH compatibility with the loader's
+       own rule (engines.dsh, else dsh peers, prereleases included).
     2. For a compatible newer version: `dsh plugin --profile <name> add
-       <plugin>@<version> --save-exact` (the same pnpm path plugin_manager
-       uses). Profile package.json / lockfile / workspace file are backed up
-       first; on failure they are restored and the install is re-synced.
+       <installSpec> --save-exact` (the same pnpm path plugin_manager uses).
+       installSpec is <plugin>@<version> for npm, or the verified tarball URL.
+       Profile package.json / lockfile / workspace file are backed up first;
+       on failure they are restored and the install is re-synced.
     3. The plugin's enabled/disabled choice is never touched: only the
        dependency version changes, `dsh.profile.bundles` stays as it was.
 
@@ -126,8 +128,10 @@ foreach ($p in @($plan.plugins)) {
             Write-PLog "plugin $($p.name) update check error: $($p.detail)" 'WARN'
         }
         'available' {
+            $installSpec = if ($p.installSpec) { [string]$p.installSpec } else { "$($p.name)@$($p.latest)" }
+            $sourceNote = if ($p.source -and $p.source -ne 'npm') { " via $($p.source)" } else { '' }
             if ($ReportOnly) {
-                Write-Host "plugin update available: $($p.name) $($p.installed) -> $($p.latest) (compatible with DSH $DshVersion)"
+                Write-Host "plugin update available: $($p.name) $($p.installed) -> $($p.latest)$sourceNote (compatible with DSH $DshVersion)"
                 continue
             }
             if (-not $dshCmd) {
@@ -149,8 +153,8 @@ foreach ($p in @($plan.plugins)) {
             $before = Get-Content -Raw -LiteralPath (Join-Path $ProfileDir 'package.json') -Encoding UTF8 | ConvertFrom-Json
             $beforeBundles = if ($before.dsh -and $before.dsh.profile -and $before.dsh.profile.bundles) { @($before.dsh.profile.bundles) -join ',' } else { '' }
 
-            Write-Host "plugin $($p.name): updating $($p.installed) -> $($p.latest)"
-            $add = Invoke-NativeCapture -FilePath $dshCmd -ArgumentList @('plugin', '--profile', $profileName, 'add', "$($p.name)@$($p.latest)", '--save-exact')
+            Write-Host "plugin $($p.name): updating $($p.installed) -> $($p.latest)$sourceNote"
+            $add = Invoke-NativeCapture -FilePath $dshCmd -ArgumentList @('plugin', '--profile', $profileName, 'add', $installSpec, '--save-exact')
             $ok = $add.ExitCode -eq 0
             if ($ok) {
                 $installedPkg = Join-Path $ProfileDir "node_modules\$($p.name)\package.json"
