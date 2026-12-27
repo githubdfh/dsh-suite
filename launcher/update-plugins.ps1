@@ -1,20 +1,22 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Update non-official profile plugins listed in plugin-update-policy.json while
-  DSH is not running (registry latest, or a verified GitHub-release tarball).
+  Update enabled non-official profile plugins while DSH is not running
+  (auto-discovered registry packages, or verified trusted GitHub-release
+  tarballs covered by plugin-update-policy.json).
 
 .DESCRIPTION
   Called by update-dsh.ps1 after a successful DSH update and on up-to-date
   checks (only while no DSH server is running). The updater holds update.lock
   around this call, so a launcher started meanwhile waits for it.
 
-  Steps per plugin listed as "auto" in plugin-update-policy.json:
-    1. plan-plugin-updates.mjs resolves the candidate version (npm @latest for
-       registry plugins, or the latest stable GitHub release for an object
-       policy entry), verifies a mirror tarball's SHA-256 and package.json when
-       source is github-release, and checks DSH compatibility with the loader's
-       own rule (engines.dsh, else dsh peers, prereleases included).
+  Steps per enabled non-official profile plugin:
+    1. plan-plugin-updates.mjs discovers from the profile, resolves the highest
+       stable version newer than installed whose manifest accepts the target
+       DSH version, verifies a mirror tarball's SHA-256 and package.json when
+       source is github-release, and uses the loader's own compatibility rule
+       (engines.dsh, else dsh peers, prereleases included). Local link/file,
+       disabled, and untrusted non-registry plugins are reported but skipped.
     2. For a compatible newer version: `dsh plugin --profile <name> add
        <installSpec> --save-exact` (the same pnpm path plugin_manager uses).
        installSpec is <plugin>@<version> for npm, or the verified tarball URL.
@@ -190,6 +192,6 @@ foreach ($p in @($plan.plugins)) {
         }
     }
 }
-if (-not $any) { Write-Host 'plugin update: no plugins listed as auto' }
+if (-not $any) { Write-Host 'plugin update: no non-official profile dependencies found' }
 if ($failed) { exit 1 }
 exit 0

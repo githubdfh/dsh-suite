@@ -50,7 +50,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter` = `block`；**`dshmarket` = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
 - 最新已知良好快照：`snapshots/20261227-122038-0.4.0-alpha.2.json`（DSH 0.4.0-alpha.2 + peak-valley 1.2.7 active + reportkit 0.8.4 + dsh-live-compact 1.3.1；旧快照保留）。
-- 第三方插件现状（2026-12-27）：dsh-cost-meter **1.9.130**（registry；`engines.dsh:"*"`）；dsh-live-compact **1.3.1**（官方镜像 tarball；GitHub/镜像已有稳定版 1.3.2，已加入 `plugin-update-policy.json`，下次无 DSH 运行时自动升级）；dshmarket **1.89.0**（用户禁用、不在 profile bundles 里；npm latest 1.89.1，策略 auto 只更新依赖、不改启用状态）。
+- 第三方插件现状（2026-12-27）：dsh-cost-meter **1.9.130**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.3.1**（官方镜像 tarball；GitHub/镜像已有稳定版 1.3.2，已加入 `plugin-update-policy.json`，下次无 DSH 运行时自动升级）；dshmarket **1.89.0**（用户禁用、不在 profile bundles 里；即使 policy 写 auto 也跳过，npm latest 1.89.1 只报告，不安装、不启用）。
 - 插件版本：peak-valley **1.2.7**（`std:timer` 修复，现已重新组合并 active）、reportkit **0.8.4**、compaction 源码 **1.1.1**（当前 profile 未安装）。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
@@ -59,20 +59,22 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 resolve-dsh-release.mjs --channel <channel>
   ├─ newest 取当前全部 dist-tags 最高 semver（含预发布；fixed 通道按 tag），并读目标 engines.node
   ├─ Node 不满足目标 engines.node → exit 1，不安装
-  ├─ 已是最新 → compaction 版本戳过期自愈；若无 DSH 运行 → update-plugins.ps1（registry 插件更新）；exit 0
+  ├─ 已是最新 → compaction 版本戳过期自愈；若无 DSH 运行 → update-plugins.ps1（自动发现已启用插件）；exit 0
   ├─ -CheckOnly → 报可用版本 + 闸门干跑 + 插件更新计划（ReportOnly）；exit 3 / 0
   ├─ DSH 在运行（node 进程命令行匹配 dsh\lib\bin.js）→ 有 DSH 更新时 exit 2；只差插件更新时 log 后 exit 0
-  ├─ compat-gate.ps1 -TargetVersion <latest>  → exit 4 = 拦下；exit 2/1 = 闸门自身出错 → 更新延后
+  ├─ plan-plugin-updates.mjs <profile> <latest> <policy> → compat-gate.ps1 -TargetVersion <latest> -PluginPlanFile <plan>
+  │    exit 4 = 拦下；exit 2/1 = 闸门自身出错 → 更新延后；同目标 available 计划可将 block 插件转为 AUTO-READY
   └─ npm install -g @deepseek-ai/dsh@<解析出的确切版本>
        → patch-dsh-ui.ps1（UI 锚点补丁；失败 WARN）
        → build-preset-patch.mjs（compaction preset 重建，强制；失败 WARN）
-       → update-plugins.ps1（dsh plugin add：registry 插件最新兼容版；失败回滚；保持启用状态）
+       → update-plugins.ps1（dsh plugin add：发现已启用插件，选最高兼容稳定版；失败回滚；保持启用状态）
 ```
 
 - **退出码**：0 = 已最新/成功；1 = 错误/闸门出错延后；2 = DSH 运行中延后；3 = CheckOnly 有更新；4 = **兼容性闸门拦下**（`update-blocked.json` 已排队）。
 - **动态版本选择** `resolve-dsh-release.mjs`：`newest` 每次读 npm 当前全部 `dist-tags`，按 DSH 安装内 semver 取最高（alpha/beta/RC 均参与，未来 tag 名也自动纳入）；不是 npm `latest`，也不是 `next`。无有效 tag 才回退 `versions` 最高。固定 `latest|next|alpha` 仍可用。解析后还读目标 `engines.node`，当前 Node 不满足则 exit 1 延后。`npm install` 用解析出的确切版本，避免移动选择器在闸门后变化；`node resolve-dsh-release.test.mjs` 15 项回归。
 - **闸门** `compat-gate.ps1`：调 `check-engines.mjs <target> <profileDir> <dshRoot>` 得到每个非官方插件对目标版本的满足性；
   按 `compat-policy.json` 处置：`block` → 挡；`allow-disable` → 放行但该插件会被 DSH 拒载（报告 degraded）；`ignore` → 不判。
+  `update-dsh.ps1` 传入同目标的 `-PluginPlanFile` 时，`block` 插件若有 `available` 兼容新版，则记 `AUTO-READY` 并放行，由后置插件步骤更新；计划缺失/损坏/目标不符/非 available 永不救援。闸门本身仍不联网。
   挡下时写 `update-blocked.json`（`target`/`blockedAt`/`plugins[]`/`degraded[]`/`profile`）；**放行时自动删除过期决策文件（自愈）**；
   `-ReportOnly` 只报告不写不删。评估器异常 → exit 2 → 更新延后（fail-closed）。
 - **`-SkipGate`**：手动旁路闸门，记 WARN。**只在用户明确同意时用**。
@@ -80,7 +82,7 @@ resolve-dsh-release.mjs --channel <channel>
   `…narrowExpanded:false,rightbar:widths.rightbar` → `true`（**锚点字符串在 patch-dsh-ui.ps1 与 verify-launcher.ps1 各有一份，必须同步改**）。
 - **compaction 补丁**：`build-preset-patch.mjs` 头部写 `# Source DSH version: <ver>`；生成物逐字复制 5 个 preset 的插件列表，只换压缩行；
   自动发现 preset（已知 5 个必须存在）。`已是最新` 时若戳 ≠ 安装版本也会重建；`-CheckOnly` 下只报不写。
-- **profile 插件更新** `update-plugins.ps1`：`plugin-update-policy.json` 的 registry 项（dsh-cost-meter、dshmarket）由 `plan-plugin-updates.mjs` 查 npm latest；对象 `source:"github-release"` 项（dsh-live-compact）查稳定 GitHub Release，并核对官方镜像 tarball 的 `.sha256` 和包内清单。均用 loader 规则验证候选版本 → 兼容才装；registry 用 `<pkg>@<ver>`、镜像项用 tarball URL，经 `dsh plugin --profile web add <installSpec> --save-exact`（与 plugin_manager 同一 pnpm 路径）；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**（dshmarket 保持 disabled）。不兼容/校验失败只记 WARN 或 error，不安装。只在无 DSH 运行时执行（持有 update.lock）。
+- **profile 插件更新** `update-plugins.ps1`：`plan-plugin-updates.mjs` 自动发现 profile 中全部非官方依赖；只有 `dsh.profile.bundles` 里的已启用插件参与更新。已启用 registry 依赖无需 policy 默认按 npm 跟踪；`manual` 退出自动更新；已禁用的 `dshmarket` 即使 policy 写 `auto` 也跳过；`link:`/`file:` 只报告 `local-source`；未配置可信来源的 URL/git 插件只报告 `source-policy-required`。每个来源从新到旧选择声明接受目标 DSH 的**最高稳定版**：registry 若 `@latest` 不兼容会回退检查更旧稳定版；`source:"github-release"`（dsh-live-compact）通过可信 GitHub releases 列表选稳定版，并逐个核对 policy 指定镜像 tarball 的 `.sha256` 和包内清单（校验失败即终止，不降级到更旧版本）。均用 loader 规则验证候选版本 → 兼容才装；registry 用 `<pkg>@<ver>`、镜像项用 tarball URL，经 `dsh plugin --profile web add <installSpec> --save-exact`；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**。没有兼容新版就只记 WARN/error，不安装、不改第三方源码。只在无 DSH 运行时执行（持有 update.lock）。
 - 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\dsh-suite\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
 
 ## 5. 决策循环（闸门 → 每日检查 → 你批准 → 修复 → 放行）

@@ -452,6 +452,15 @@ if (-not (Test-Path -LiteralPath $pluginUpdater) -or -not (Test-Path -LiteralPat
                 Add-Result 'plugin update planner tests' 'FAIL' 'plan-plugin-updates.test.mjs failed'
             }
         }
+        $gtest = Join-Path $dir 'compat-gate.test.mjs'
+        if (Test-Path -LiteralPath $gtest) {
+            & node $gtest *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Add-Result 'compat gate update-rescue tests' 'PASS' 'compat-gate.test.mjs'
+            } else {
+                Add-Result 'compat gate update-rescue tests' 'FAIL' 'compat-gate.test.mjs failed'
+            }
+        }
     }
 }
 

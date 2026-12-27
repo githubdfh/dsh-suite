@@ -1,11 +1,20 @@
 /**
  * Plan updates for the profile's non-official plugins.
  *
- * Reads plugin-update-policy.json. A string "auto" entry tracks npm @latest.
- * An object { mode:"auto", source:"github-release", ... } tracks the latest
- * stable GitHub release, downloads the policy-selected mirror tarball, checks
- * its SHA-256 and package.json name/version, and uses that manifest for DSH
- * compatibility. Read-only (apart from network fetches): prints one JSON object.
+ * Discovers every non-official profile dependency, then applies
+ * plugin-update-policy.json. Only plugins enabled in dsh.profile.bundles are
+ * updated. Active registry dependencies are tracked automatically; a string
+ * "auto" entry also tracks one. An object { mode:"auto",
+ * source:"github-release", ... } tracks stable GitHub releases from a trusted
+ * policy source, verifies the selected mirror tarball's SHA-256 and
+ * package.json, and uses that manifest for DSH compatibility.
+ *
+ * For each source, the highest stable version newer than the installed one
+ * whose manifest accepts the target DSH version is selected. If the newest
+ * release is incompatible, older stable releases are checked in descending
+ * order. A plugin whose source is local or not trusted by policy is reported
+ * but never updated. Read-only (apart from network fetches): prints one JSON
+ * object.
  *
  * Usage: node plan-plugin-updates.mjs <profileDir> <dshVersion> <policyFile> [dshRoot]
  *
@@ -54,7 +63,8 @@ try {
 
 /** Run npm and parse its JSON output. Prefer npm-cli.js via node (no shell quoting). */
 function npmJson(args) {
-  const npmCli = join(process.execPath, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+  // Test-only seam: exercises registry selection without network access.
+  const npmCli = process.env.DSH_PLUGIN_PLANNER_NPM_CLI || join(process.execPath, '..', 'node_modules', 'npm', 'bin', 'npm-cli.js')
   const r = existsSync(npmCli)
     ? spawnSync(process.execPath, [npmCli, ...args], { encoding: 'utf8', windowsHide: true })
     : spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { encoding: 'utf8', windowsHide: true, shell: process.platform === 'win32' })
@@ -113,8 +123,31 @@ function readTarballFile(gzip, wanted) {
 }
 
 /**
- * Resolve one stable GitHub release, verify the policy-selected tarball and its
- * SHA-256, and read the compat requirements from the tarball's own manifest.
+ * Resolve stable GitHub releases from a trusted policy source. The legacy
+ * releaseApi override (one latest object) and the releasesApi override (array)
+ * let tests use a loopback server; normal installations use the public list.
+ */
+async function githubReleases(cfg) {
+  let url
+  let single = false
+  if (typeof cfg.releasesApi === 'string') url = cfg.releasesApi
+  else if (typeof cfg.releaseApi === 'string') { url = cfg.releaseApi; single = true }
+  else url = `https://api.github.com/repos/${cfg.repository}/releases?per_page=30`
+  const response = await httpGet(url, {
+    text: true,
+    maxBytes: single ? 1024 * 1024 : 2 * 1024 * 1024,
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+  const parsed = JSON.parse(response.text)
+  const releases = single ? [parsed] : parsed
+  if (!Array.isArray(releases)) throw new Error('release API did not return a release list')
+  return releases.filter(release => release && typeof release.tag_name === 'string')
+}
+
+/**
+ * Plan one trusted GitHub-release plugin. Artifacts are verified before their
+ * embedded manifest is judged compatibility, and an integrity failure aborts
+ * the plan instead of silently falling through to an older release.
  */
 async function githubReleasePlan(name, cfg, installed, semver) {
   if (typeof cfg.repository !== 'string' || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cfg.repository)) {
@@ -123,44 +156,69 @@ async function githubReleasePlan(name, cfg, installed, semver) {
   if (typeof cfg.artifactUrlTemplate !== 'string' || typeof cfg.checksumUrlTemplate !== 'string') {
     throw new Error('policy requires artifactUrlTemplate and checksumUrlTemplate')
   }
-  const releaseApi = cfg.releaseApi ?? `https://api.github.com/repos/${cfg.repository}/releases/latest`
-  const releaseRes = await httpGet(releaseApi, { text: true, maxBytes: 1024 * 1024, headers: { Accept: 'application/vnd.github+json' } })
-  const release = JSON.parse(releaseRes.text)
-  if (!release || typeof release.tag_name !== 'string' || release.draft === true || release.prerelease === true) {
-    throw new Error('release API did not return one stable release')
-  }
-  const rawVersion = release.tag_name.replace(/^v/i, '')
-  if (!semver.valid(rawVersion)) throw new Error(`release tag is not semver: ${release.tag_name}`)
-  const latest = semver.valid(rawVersion)
-  const latestCore = { version: latest, release: { repository: cfg.repository, tag: release.tag_name, publishedAt: release.published_at ?? null } }
-  if (semver.eq(latest, installed)) return { ...latestCore, status: 'up-to-date' }
-  if (semver.lt(latest, installed)) return { ...latestCore, installed, status: 'ahead', detail: 'installed version is newer than the latest stable GitHub release' }
+  const releases = (await githubReleases(cfg))
+    .filter(release => release.draft !== true && release.prerelease !== true)
+    .map(release => {
+      const version = release.tag_name.replace(/^v/i, '')
+      return {
+        version: semver.valid(version),
+        release: { repository: cfg.repository, tag: release.tag_name, publishedAt: release.published_at ?? null },
+      }
+    })
+    .filter(candidate => candidate.version && !semver.prerelease(candidate.version))
+    .sort((a, b) => semver.rcompare(a.version, b.version))
+  const unique = releases.filter((candidate, index) => index === 0 || !semver.eq(candidate.version, releases[index - 1].version))
+  const newest = unique[0]
+  if (!newest) throw new Error('release API returned no stable semver release')
+  if (semver.eq(newest.version, installed)) return { name, installed, latest: newest.version, source: 'github-release', release: newest.release, status: 'up-to-date' }
+  if (semver.lt(newest.version, installed)) return { name, installed, latest: newest.version, source: 'github-release', release: newest.release, status: 'ahead', detail: 'installed version is newer than the newest stable GitHub release' }
 
-  const artifactUrl = cfg.artifactUrlTemplate.replaceAll('{version}', encodeURIComponent(latest))
-  const checksumUrl = cfg.checksumUrlTemplate.replaceAll('{version}', encodeURIComponent(latest))
-  const checksumRes = await httpGet(checksumUrl, { text: true, maxBytes: 4096 })
-  const checksum = (checksumRes.text.match(/[a-f0-9]{64}/i) ?? [null])[0]
-  if (!checksum) throw new Error('checksum file does not contain a SHA-256 digest')
-  const artifact = await httpGet(artifactUrl, { maxBytes: 64 * 1024 * 1024 })
-  const actual = sha256(artifact.bytes)
-  if (actual !== checksum.toLowerCase()) throw new Error(`SHA-256 mismatch: expected ${checksum.toLowerCase()}, got ${actual}`)
-
-  const manifest = JSON.parse(readTarballFile(artifact.bytes, 'package/package.json').toString('utf8'))
-  if (manifest.name !== name || manifest.version !== latest) {
-    throw new Error(`tarball manifest is ${manifest.name}@${manifest.version}, expected ${name}@${latest}`)
+  const tried = []
+  for (const candidate of unique) {
+    if (!semver.gt(candidate.version, installed)) continue
+    const version = candidate.version
+    const artifactUrl = cfg.artifactUrlTemplate.replaceAll('{version}', encodeURIComponent(version))
+    const checksumUrl = cfg.checksumUrlTemplate.replaceAll('{version}', encodeURIComponent(version))
+    const checksumRes = await httpGet(checksumUrl, { text: true, maxBytes: 4096 })
+    const checksum = (checksumRes.text.match(/[a-f0-9]{64}/i) ?? [null])[0]
+    if (!checksum) throw new Error(`checksum file for ${version} does not contain a SHA-256 digest`)
+    const artifact = await httpGet(artifactUrl, { maxBytes: 64 * 1024 * 1024 })
+    const actual = sha256(artifact.bytes)
+    if (actual !== checksum.toLowerCase()) throw new Error(`SHA-256 mismatch for ${version}: expected ${checksum.toLowerCase()}, got ${actual}`)
+    const manifest = JSON.parse(readTarballFile(artifact.bytes, 'package/package.json').toString('utf8'))
+    if (manifest.name !== name || manifest.version !== version) {
+      throw new Error(`tarball manifest is ${manifest.name}@${manifest.version}, expected ${name}@${version}`)
+    }
+    const unmet = unmetRequirement({ engines: manifest.engines, peerDependencies: manifest.peerDependencies })
+    if (unmet) {
+      tried.push({ version, requirement: `${unmet.requirement}: ${unmet.range}` })
+      continue
+    }
+    return {
+      name,
+      installed,
+      latest: version,
+      latestPublished: newest.version,
+      source: 'github-release',
+      installSpec: artifactUrl,
+      release: { ...candidate.release, sha256: actual },
+      fallback: !semver.eq(version, newest.version),
+      ...(tried.length > 0 ? { triedVersions: tried } : {}),
+      status: 'available',
+      dshVersion: DSH_VERSION,
+    }
   }
-  const meta = { engines: manifest.engines, peerDependencies: manifest.peerDependencies }
-  const unmet = unmetRequirement(meta)
-  const base = {
+  return {
     name,
     installed,
-    latest,
+    latest: newest.version,
     source: 'github-release',
-    installSpec: artifactUrl,
-    release: { ...latestCore.release, sha256: actual },
+    release: newest.release,
+    status: 'incompatible',
+    requirement: tried[0]?.requirement ?? 'no stable release newer than installed',
+    triedVersions: tried,
+    dshVersion: DSH_VERSION,
   }
-  if (unmet) return { ...base, status: 'incompatible', requirement: `${unmet.requirement}: ${unmet.range}`, dshVersion: DSH_VERSION }
-  return { ...base, status: 'available', dshVersion: DSH_VERSION }
 }
 
 const WORKSPACE_RUNTIME = new Set(['workspace:^', 'workspace:~', 'workspace:*'])
@@ -184,57 +242,149 @@ function unmetRequirement(fields) {
   return null
 }
 
+function npmManifest(name, version) {
+  const manifestRes = npmJson(['view', `${name}@${version}`, '--json'])
+  if (manifestRes.error) throw new Error(manifestRes.error)
+  if (!manifestRes.value || typeof manifestRes.value !== 'object') throw new Error(`npm returned no manifest for ${name}@${version}`)
+  return { engines: manifestRes.value.engines, peerDependencies: manifestRes.value.peerDependencies }
+}
+
+/**
+ * Pick the highest stable npm version newer than installed whose manifest
+ * accepts DSH_VERSION. `@latest` is tried first; only when it is incompatible
+ * do we list older stable versions, newest first, and verify their manifests.
+ */
+function registryPlan(name, installed, semver) {
+  const latestRes = npmJson(['view', `${name}@latest`, 'version', '--json'])
+  if (latestRes.error) return { name, installed, source: 'npm', status: 'error', detail: latestRes.error }
+  const latestPublished = String(latestRes.value).trim().replace(/^"|"$/g, '')
+  if (!semver.valid(latestPublished)) return { name, installed, latest: latestPublished, source: 'npm', status: 'error', detail: 'npm returned an invalid latest version' }
+  const base = { name, installed, source: 'npm', latestPublished }
+  const stableLatest = !semver.prerelease(latestPublished)
+  if (stableLatest && semver.eq(latestPublished, installed)) return { ...base, latest: latestPublished, status: 'up-to-date' }
+  if (stableLatest && semver.lt(latestPublished, installed)) return { ...base, latest: latestPublished, status: 'ahead', detail: 'installed version is newer than npm latest' }
+
+  const tried = []
+  const check = (version) => {
+    let meta
+    try { meta = npmManifest(name, version) } catch (error) {
+      return { error: `cannot read npm manifest ${name}@${version}: ${error.message}` }
+    }
+    const unmet = unmetRequirement(meta)
+    if (!unmet) return { compatible: true }
+    tried.push({ version, requirement: `${unmet.requirement}: ${unmet.range}` })
+    return { compatible: false }
+  }
+
+  if (stableLatest) {
+    const checked = check(latestPublished)
+    if (checked.error) return { ...base, status: 'error', detail: checked.error }
+    if (checked.compatible) {
+      return { ...base, latest: latestPublished, installSpec: `${name}@${latestPublished}`, status: 'available', dshVersion: DSH_VERSION }
+    }
+  }
+
+  const versionsRes = npmJson(['view', name, 'versions', '--json'])
+  if (versionsRes.error) {
+    return { ...base, latest: latestPublished, status: 'error', detail: `${versionsRes.error}; no compatible fallback could be resolved` }
+  }
+  const versions = Array.isArray(versionsRes.value) ? versionsRes.value : [versionsRes.value]
+  const fallbacks = versions
+    .filter(version => typeof version === 'string' && semver.valid(version))
+    .filter(version => !semver.prerelease(version))
+    .filter(version => semver.gt(version, installed))
+    .filter(version => !stableLatest || semver.lt(version, latestPublished))
+    .sort((a, b) => semver.rcompare(a, b))
+  for (const version of fallbacks) {
+    const checked = check(version)
+    if (checked.error) return { ...base, status: 'error', detail: checked.error }
+    if (checked.compatible) {
+      return { ...base, latest: version, installSpec: `${name}@${version}`, status: 'available', fallback: true, triedVersions: tried, dshVersion: DSH_VERSION }
+    }
+  }
+  if (!stableLatest && tried.length === 0) {
+    return { ...base, latest: installed, status: 'up-to-date', detail: 'npm @latest is a prerelease and no newer stable version exists' }
+  }
+  return {
+    ...base,
+    latest: tried[0]?.version ?? latestPublished,
+    status: 'incompatible',
+    requirement: tried[0]?.requirement ?? 'no compatible release',
+    triedVersions: tried,
+    dshVersion: DSH_VERSION,
+  }
+}
+
 const entries = []
-for (const [name, rawMode] of Object.entries(policy.plugins ?? {})) {
-  const cfg = typeof rawMode === 'string' ? { mode: rawMode } : (rawMode ?? {})
-  if (cfg.mode !== 'auto') continue
-  const source = cfg.source ?? 'npm'
+const bundles = profilePkg.dsh?.profile?.bundles
+const hasBundleList = Array.isArray(bundles)
+const names = new Set([...Object.keys(profilePkg.dependencies ?? {}), ...Object.keys(policy.plugins ?? {})])
+for (const name of [...names].sort()) {
+  if (name.startsWith('@deepseek-ai/')) continue
   const spec = profilePkg.dependencies?.[name]
-  if (!spec) { entries.push({ name, status: 'absent', detail: 'not a profile dependency' }); continue }
+  const configured = policy.plugins && Object.hasOwn(policy.plugins, name)
+  const rawMode = policy.plugins?.[name]
+  const cfg = typeof rawMode === 'string' ? { mode: rawMode } : (rawMode ?? {})
+  const active = hasBundleList ? bundles.includes(name) : true
+  const discovered = !configured
+  if (!spec) { entries.push({ name, active: false, discovered, status: 'absent', detail: 'not a profile dependency' }); continue }
+  if (configured && cfg.mode === 'manual') {
+    entries.push({ name, active, discovered, status: 'skipped', reason: 'manual', detail: 'marked manual in plugin-update-policy.json' })
+    continue
+  }
+  if (configured && cfg.mode !== 'auto') {
+    entries.push({ name, active, discovered, status: 'skipped', reason: 'policy', detail: `unsupported policy mode: ${String(cfg.mode)}` })
+    continue
+  }
+  if (!active) {
+    entries.push({ name, active: false, discovered, status: 'skipped', reason: 'disabled', detail: 'not enabled in dsh.profile.bundles' })
+    continue
+  }
+
   const manifestPath = join(PROFILE, 'node_modules', name, 'package.json')
   let installed = null
   try { installed = JSON.parse(readFileSync(manifestPath, 'utf8')).version ?? null } catch { installed = null }
+  const registrySpec = typeof spec === 'string' && !/^(link:|file:|git|github:|https?:|workspace:|npm:)/i.test(spec) && Boolean(semver.validRange(spec))
+  const explicitSource = cfg.mode === 'auto' ? (cfg.source ?? 'npm') : null
+  if (!explicitSource && !registrySpec) {
+    const local = /^(link:|file:)/i.test(String(spec))
+    entries.push({
+      name,
+      active: true,
+      discovered,
+      installed,
+      status: 'skipped',
+      reason: local ? 'local-source' : 'source-policy-required',
+      detail: local
+        ? 'local dependency; update and adapt it in its source repository'
+        : 'active non-registry dependency needs a trusted plugin-update-policy.json source',
+    })
+    continue
+  }
+  const source = explicitSource ?? 'npm'
   if (!installed && source === 'npm') installed = String(spec).replace(/^[\^~=v]/, '')
-  if (!semver.valid(installed)) { entries.push({ name, installed, status: 'error', source, detail: 'installed version unknown (profile manifest missing or invalid)' }); continue }
+  if (!semver.valid(installed)) {
+    entries.push({ name, active: true, discovered, installed, source, status: 'error', detail: 'installed version unknown (profile manifest missing or invalid)' })
+    continue
+  }
 
   if (source === 'github-release') {
     try {
-      entries.push(await githubReleasePlan(name, cfg, installed, semver))
+      entries.push({ ...(await githubReleasePlan(name, cfg, installed, semver)), active: true, discovered })
     } catch (error) {
-      entries.push({ name, installed, source, status: 'error', detail: error instanceof Error ? error.message : String(error) })
+      entries.push({ name, installed, active: true, discovered, source, status: 'error', detail: error instanceof Error ? error.message : String(error) })
     }
     continue
   }
   if (source !== 'npm') {
-    entries.push({ name, installed, source, status: 'error', detail: `unsupported update source: ${source}` })
+    entries.push({ name, installed, active: true, discovered, source, status: 'error', detail: `unsupported update source: ${source}` })
     continue
   }
-  if (/^(link:|file:|git|github:|https?:|workspace:|npm:)/i.test(String(spec)) || !semver.validRange(spec)) {
-    entries.push({ name, installed, source, status: 'skipped', detail: `dependency spec is not a registry version: ${spec}` })
+  if (!registrySpec) {
+    entries.push({ name, installed, active: true, discovered, source, status: 'skipped', reason: 'not-registry', detail: `dependency spec is not a registry range: ${spec}` })
     continue
   }
-
-  const latestRes = npmJson(['view', `${name}@latest`, 'version', '--json'])
-  if (latestRes.error) { entries.push({ name, installed, status: 'error', detail: latestRes.error }); continue }
-  const latest = String(latestRes.value).trim().replace(/^"|"$/g, '')
-  if (!semver.valid(latest)) { entries.push({ name, installed, latest, status: 'error', detail: 'npm returned an invalid version' }); continue }
-
-  if (semver.eq(latest, installed)) { entries.push({ name, installed, latest, source, status: 'up-to-date' }); continue }
-  if (semver.lt(latest, installed)) { entries.push({ name, installed, latest, source, status: 'ahead', detail: 'installed version is newer than npm latest' }); continue }
-
-  // Ask for the whole manifest: `npm view pkg engines peerDependencies --json`
-  // omits the engines wrapper when a package has no engines field, which made
-  // dshmarket@1.88.2 look compatible with 0.4.0 (peer range ^0.3.0-alpha.1).
-  const manifestRes = npmJson(['view', `${name}@${latest}`, '--json'])
-  if (manifestRes.error) { entries.push({ name, installed, latest, status: 'error', detail: manifestRes.error }); continue }
-  const full = manifestRes.value && typeof manifestRes.value === 'object' ? manifestRes.value : {}
-  const meta = { engines: full.engines, peerDependencies: full.peerDependencies }
-  const unmet = unmetRequirement(meta)
-  if (unmet) {
-    entries.push({ name, installed, latest, source, status: 'incompatible', requirement: `${unmet.requirement}: ${unmet.range}`, dshVersion: DSH_VERSION })
-  } else {
-    entries.push({ name, installed, latest, source, installSpec: `${name}@${latest}`, status: 'available', dshVersion: DSH_VERSION })
-  }
+  entries.push({ ...registryPlan(name, installed, semver), active: true, discovered })
 }
 
-out({ profile: PROFILE, dshVersion: DSH_VERSION, plugins: entries })
+out({ profile: PROFILE, dshVersion: DSH_VERSION, autoDiscovered: entries.filter(entry => entry.discovered).length, plugins: entries })

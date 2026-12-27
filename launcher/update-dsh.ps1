@@ -231,13 +231,15 @@ function Sync-CompactionPreset {
     }
 }
 
-# Upgrade profile plugins listed in plugin-update-policy.json (npm registry:
-# dsh-cost-meter, dshmarket; verified GitHub-release mirror tarball:
-# dsh-live-compact) through the documented `dsh plugin add` pnpm path.
-# update-plugins.ps1 plans against $DshVersion with the loader's own semver
-# rule, skips incompatible/failed candidates, and preserves each plugin's
-# enabled/disabled choice. Only call while no DSH server is running — the
-# caller holds update.lock around it, so a launcher started meanwhile waits.
+# Upgrade enabled non-official profile plugins through the documented
+# `dsh plugin add` pnpm path. update-plugins.ps1 auto-discovers active
+# dependencies, tracks registry packages from npm, and uses trusted
+# plugin-update-policy.json sources for GitHub-release tarballs. It plans
+# against $DshVersion with the loader's own semver rule, chooses the highest
+# compatible stable version, skips incompatible/failed candidates, and
+# preserves each plugin's enabled/disabled choice. Only call while no DSH
+# server is running — the caller holds update.lock around it, so a launcher
+# started meanwhile waits.
 function Update-RegistryPlugins {
     param(
         [string]$DshVersion,
@@ -426,7 +428,38 @@ try {
     if ($SkipGate) {
         Write-Log 'compat gate skipped by request (-SkipGate)' 'WARN'
     } elseif (Test-Path -LiteralPath $gateScript) {
-        $gateResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest)
+        $gateArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest)
+        $gatePlanFile = $null
+        $pluginPlanner = Join-Path $PSScriptRoot 'plan-plugin-updates.mjs'
+        $pluginPolicy = Join-Path $PSScriptRoot 'plugin-update-policy.json'
+        if ($node -and (Test-Path -LiteralPath $pluginPlanner) -and (Test-Path -LiteralPath $pluginPolicy)) {
+            $planCapture = Invoke-NativeCapture -FilePath $node.Source -ArgumentList @($pluginPlanner, $profileDir, $latest, $pluginPolicy)
+            if ($planCapture.ExitCode -ne 0) {
+                $planTail = (@($planCapture.Lines | Select-Object -Last 4) -join ' | ').Trim()
+                Write-Log "plugin update preplan failed (exit $($planCapture.ExitCode)): $planTail" 'WARN'
+            } else {
+                $planText = (@($planCapture.Lines) -join "`n")
+                try {
+                    $planned = $planText | ConvertFrom-Json
+                    if ($planned.error) {
+                        Write-Log "plugin update preplan error: $($planned.error)" 'WARN'
+                    } else {
+                        $gatePlanFile = Join-Path $env:TEMP ('dsh-plugin-preplan-' + [guid]::NewGuid().ToString('N') + '.json')
+                        [IO.File]::WriteAllText($gatePlanFile, $planText, [Text.UTF8Encoding]::new($false))
+                        $compatibleCount = @($planned.plugins | Where-Object { $_.status -eq 'available' }).Count
+                        Write-Log "plugin update preplan: $compatibleCount compatible update(s) available for gate"
+                    }
+                } catch {
+                    Write-Log 'plugin update preplan returned unreadable JSON' 'WARN'
+                }
+            }
+        }
+        if ($gatePlanFile) { $gateArgs += @('-PluginPlanFile', $gatePlanFile) }
+        try {
+            $gateResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList $gateArgs
+        } finally {
+            if ($gatePlanFile) { Remove-Item -LiteralPath $gatePlanFile -Force -ErrorAction SilentlyContinue }
+        }
         $gateCode = $gateResult.ExitCode
         foreach ($line in @($gateResult.Lines)) { if ("$line".Trim()) { Write-Log "compat gate: $line" } }
         if ($gateCode -eq 4) {

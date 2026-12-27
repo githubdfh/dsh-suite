@@ -58,11 +58,11 @@ function makeProfile(depSpec, installedVersion) {
   return profile
 }
 
-function runPlanner(profile, policy) {
+function runPlanner(profile, policy, extraEnv = {}) {
   const policyFile = join(root, 'policy.json')
   writeFileSync(policyFile, JSON.stringify(policy))
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [PLANNER, profile, '0.4.0-alpha.2', policyFile, DSH_ROOT], { windowsHide: true })
+    const child = spawn(process.execPath, [PLANNER, profile, '0.4.0-alpha.2', policyFile, DSH_ROOT], { windowsHide: true, env: { ...process.env, ...extraEnv } })
     let stdout = ''
     let stderr = ''
     child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
@@ -87,6 +87,8 @@ const goodTar = tarball(goodManifest)
 const goodHash = createHash('sha256').update(goodTar).digest('hex')
 const oldTar = tarball({ ...goodManifest, engines: { dsh: '^0.3.0' } })
 const oldHash = createHash('sha256').update(oldTar).digest('hex')
+const newerTar = tarball({ ...goodManifest, version: '1.3.3', engines: { dsh: '^0.3.0' } })
+const newerHash = createHash('sha256').update(newerTar).digest('hex')
 
 const server = createServer((req, res) => {
   const path = req.url
@@ -98,6 +100,14 @@ const server = createServer((req, res) => {
   if (path === '/bad-1.3.2.tgz.sha256') return res.end('0'.repeat(64) + '\n')
   if (path === '/old-1.3.2.tgz') return res.end(oldTar)
   if (path === '/old-1.3.2.tgz.sha256') return res.end(oldHash + '\n')
+  if (path === '/releases/list') return json([
+    { tag_name: 'v1.3.3', draft: false, prerelease: false, published_at: '2026-12-27T00:00:00Z' },
+    { tag_name: 'v1.3.2', draft: false, prerelease: false, published_at: '2026-12-26T00:00:00Z' },
+  ])
+  if (path === '/list-1.3.3.tgz') return res.end(newerTar)
+  if (path === '/list-1.3.3.tgz.sha256') return res.end(newerHash + '\n')
+  if (path === '/list-1.3.2.tgz') return res.end(goodTar)
+  if (path === '/list-1.3.2.tgz.sha256') return res.end(goodHash + '\n')
   res.statusCode = 404
   res.end('not found')
 })
@@ -116,6 +126,18 @@ const policy = (prefix) => ({
     },
   },
 })
+const releaseListPolicy = {
+  plugins: {
+    'dsh-live-compact': {
+      mode: 'auto',
+      source: 'github-release',
+      repository: 'fixture/dsh-live-compact',
+      releasesApi: `${base}/releases/list`,
+      artifactUrlTemplate: `${base}/list-{version}.tgz`,
+      checksumUrlTemplate: `${base}/list-{version}.tgz.sha256`,
+    },
+  },
+}
 
 try {
   const profile = makeProfile(`${base}/good-1.3.2.tgz`, '1.3.1')
@@ -139,6 +161,76 @@ try {
 
   result = await runPlanner(profile, policy('good'))
   check('failed candidate does not change profile', JSON.parse(result.stdout).plugins[0].installed === '1.3.1')
+
+  result = await runPlanner(profile, releaseListPolicy)
+  entry = JSON.parse(result.stdout).plugins[0]
+  check('github falls back to highest compatible stable release', entry.status === 'available' && entry.latest === '1.3.2' && entry.latestPublished === '1.3.3' && entry.fallback === true, JSON.stringify(entry))
+  check('github records rejected newer release', entry.triedVersions?.some(item => item.version === '1.3.3') === true, JSON.stringify(entry.triedVersions))
+
+  const fakeNpm = join(root, 'fake-npm.mjs')
+  writeFileSync(fakeNpm, [
+    "import { readFileSync } from 'node:fs'",
+    "const fixture = JSON.parse(readFileSync(process.env.DSH_FAKE_NPM_FIXTURE, 'utf8'))",
+    "const args = process.argv.slice(2)",
+    "if (args[0] !== 'view') { process.stderr.write('unsupported fake npm command'); process.exit(1) }",
+    "if (args[2] === 'version' || args[2] === 'versions') {",
+    "  const name = args[1].replace(/@latest$/, '')",
+    "  const pkg = fixture.packages[name]",
+    "  if (!pkg) { process.stderr.write('unknown package ' + name); process.exit(1) }",
+    "  process.stdout.write(JSON.stringify(args[2] === 'version' ? pkg.latest : pkg.versions))",
+    "} else {",
+    "  const at = args[1].lastIndexOf('@')",
+    "  const name = args[1].slice(0, at)",
+    "  const version = args[1].slice(at + 1)",
+    "  const manifest = fixture.packages[name]?.manifests?.[version]",
+    "  if (!manifest) { process.stderr.write('unknown manifest ' + args[1]); process.exit(1) }",
+    "  process.stdout.write(JSON.stringify(manifest))",
+    "}",
+  ].join('\n'))
+  const npmFixture = join(root, 'fake-npm.json')
+  const compatible = { engines: { dsh: '^0.4.0-alpha.1' } }
+  const incompatible = { engines: { dsh: '^0.3.0' } }
+  writeFileSync(npmFixture, JSON.stringify({
+    packages: {
+      'auto-registry': { latest: '2.0.0', versions: ['1.0.0', '2.0.0'], manifests: { '2.0.0': { ...compatible, version: '2.0.0' } } },
+      'fallback-registry': { latest: '2.0.0', versions: ['1.0.0', '1.5.0', '2.0.0'], manifests: { '2.0.0': { ...incompatible, version: '2.0.0' }, '1.5.0': { ...compatible, version: '1.5.0' } } },
+      'manual-registry': { latest: '2.0.0', versions: ['1.0.0', '2.0.0'], manifests: { '2.0.0': compatible } },
+      'disabled-registry': { latest: '2.0.0', versions: ['1.0.0', '2.0.0'], manifests: { '2.0.0': compatible } },
+      'none-registry': { latest: '2.0.0', versions: ['1.0.0', '1.5.0', '2.0.0'], manifests: { '2.0.0': { ...incompatible, version: '2.0.0' }, '1.5.0': { ...incompatible, version: '1.5.0' } } },
+      'prerelease-latest': { latest: '2.0.0-beta.1', versions: ['1.0.0', '1.5.0', '2.0.0-beta.1'], manifests: { '2.0.0-beta.1': { ...compatible, version: '2.0.0-beta.1' }, '1.5.0': { ...compatible, version: '1.5.0' } } },
+    },
+  }))
+  const discoveryProfile = join(root, 'discovery-profile')
+  const active = ['auto-registry', 'fallback-registry', 'manual-registry', 'none-registry', 'prerelease-latest', 'url-active', 'local-active']
+  const dependencies = {}
+  for (const name of [...active, 'disabled-registry']) {
+    mkdirSync(join(discoveryProfile, 'node_modules', name), { recursive: true })
+    writeFileSync(join(discoveryProfile, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+    dependencies[name] = name === 'local-active' ? 'link:./local-active' : name === 'url-active' ? 'https://example.invalid/url-active-1.0.0.tgz' : '^1.0.0'
+  }
+  writeFileSync(join(discoveryProfile, 'package.json'), JSON.stringify({
+    private: true,
+    dependencies,
+    dsh: { profile: { bundles: active } },
+  }))
+  result = await runPlanner(discoveryProfile, {
+    plugins: {
+      'disabled-registry': 'auto',
+      'manual-registry': 'manual',
+    },
+  }, { DSH_PLUGIN_PLANNER_NPM_CLI: fakeNpm, DSH_FAKE_NPM_FIXTURE: npmFixture })
+  check('discovery planner exits 0', result.code === 0, result.stderr.trim())
+  plan = JSON.parse(result.stdout)
+  const byName = Object.fromEntries(plan.plugins.map(item => [item.name, item]))
+  check('active registry plugin auto-discovered without policy', byName['auto-registry']?.status === 'available' && byName['auto-registry'].discovered === true, JSON.stringify(byName['auto-registry']))
+  check('newest incompatible registry falls back to compatible stable', byName['fallback-registry']?.status === 'available' && byName['fallback-registry'].latest === '1.5.0' && byName['fallback-registry'].fallback === true, JSON.stringify(byName['fallback-registry']))
+  check('no compatible registry version is reported', byName['none-registry']?.status === 'incompatible', JSON.stringify(byName['none-registry']))
+  check('prerelease npm @latest is skipped in favour of newest stable', byName['prerelease-latest']?.status === 'available' && byName['prerelease-latest'].latest === '1.5.0' && byName['prerelease-latest'].latestPublished === '2.0.0-beta.1', JSON.stringify(byName['prerelease-latest']))
+  check('disabled plugin is not auto-updated even with auto policy', byName['disabled-registry']?.reason === 'disabled', JSON.stringify(byName['disabled-registry']))
+  check('manual policy opts active plugin out', byName['manual-registry']?.reason === 'manual', JSON.stringify(byName['manual-registry']))
+  check('untrusted URL plugin requires trusted source policy', byName['url-active']?.reason === 'source-policy-required', JSON.stringify(byName['url-active']))
+  check('local plugin is left to its source repository', byName['local-active']?.reason === 'local-source', JSON.stringify(byName['local-active']))
+  check('planner marks automatically discovered entries', plan.autoDiscovered === 6, String(plan.autoDiscovered))
 } finally {
   server.close()
   rmSync(root, { recursive: true, force: true })

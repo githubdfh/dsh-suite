@@ -84,9 +84,10 @@ update-plugins / relocate）使用同一引擎的 `$PSHOME\pwsh.exe`；`verify-l
 | `check-engines.mjs` | 闸门评估器：按 Loader 规则判定 engines.dsh / peer 范围 | 中 |
 | `compat-policy.json` | 每个插件的闸门策略：block / allow-disable / ignore | 中 |
 | `update-plugins.ps1` | 升级 profile 插件（`dsh plugin add <installSpec>`），带备份/回滚 | 高 |
-| `plan-plugin-updates.mjs` | 插件更新规划：npm latest 或 GitHub release 镜像包校验 + loader 规则兼容判定 | 中 |
-| `plan-plugin-updates.test.mjs` | 规划器的 GitHub release/校验和/tar 清单回归测试 | 低 |
-| `plugin-update-policy.json` | 哪些 profile 插件允许自动升级（registry 用字符串 `auto`，GitHub release 用对象） | 中 |
+| `plan-plugin-updates.mjs` | 插件更新规划：自动发现已启用插件；registry/GitHub release 选最高兼容稳定版；镜像包校验 | 中 |
+| `plan-plugin-updates.test.mjs` | 自动发现、registry/GitHub 稳定版回退、跳过规则、校验和/tar 清单回归测试 | 低 |
+| `compat-gate.test.mjs` | 闸门只接受同目标且 `available` 的自动插件更新救援 | 低 |
+| `plugin-update-policy.json` | 可信更新来源与显式 `auto`/`manual` 选择；已启用 registry 插件默认自动发现 | 中 |
 | `check-engines.test.mjs` | 闸门评估器回归测试（12 用例，`node check-engines.test.mjs`） | 低 |
 | `MAINTAINER-GUIDE.md` | 本文件 | 低 |
 | `verify-launcher.ps1` | 只读兼容性自检 | 低 |
@@ -378,45 +379,57 @@ powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion <目标�
 
 ### 6.6 profile 插件自动更新
 
-`dsh-cost-meter`、`dshmarket` 这类 npm registry 插件，以及从官方镜像 tarball
-安装且发布快于 npm 的 `dsh-live-compact`，都不随 DSH 本体走。更新器在**没有
-DSH 运行**时顺带升级它们（与 DSH 更新同一窗口；当日本身已是 newest 时也会检查），
-期间仍持有 `update.lock`，新启动的 launcher 会等待。
+所有已启用的非官方 profile 插件都不随 DSH 本体走，更新器自动从 profile
+`dependencies` 发现它们，不再依赖手写名单。npm registry 插件自动跟踪；从可信
+GitHub release 镜像安装的插件（当前为 `dsh-live-compact`）由
+`plugin-update-policy.json` 提供更新源。更新器在**没有 DSH 运行**时顺带升级它们
+（与 DSH 更新同一窗口；当日本身已是 newest 时也会检查），期间仍持有
+`update.lock`，新启动的 launcher 会等待。
 
 流程（`update-dsh.ps1` → `update-plugins.ps1`）：
 
-1. `plan-plugin-updates.mjs`：对 `plugin-update-policy.json` 里 `auto` 的插件
-   **registry 项**查 `npm view <name>@latest version`；**`source:"github-release"` 项**
-   查 GitHub `/releases/latest` 的稳定版 tag。两者都与 `node_modules` 里已安装版本比较。
-   有新版本时取**候选版本的完整 manifest**（注意：`npm view pkg engines peerDependencies --json`
-   在包没有 engines 时只回 peer 本身，不能用；必须 `npm view pkg@ver --json`），
-   按 loader 规则判兼容（`engines.dsh` 优先；否则所有 `@deepseek-ai/dsh*` peer；
-   `includePrerelease: true`）。
-   GitHub-release 项还要从 policy 指定的官方镜像下载 `.tgz` 与 `.sha256`，核对 SHA-256、
-   包内 `package/package.json` 的 name/version，并从该 manifest 判兼容；任何一项失败都是
-   planning error，不会进入安装。
+1. `plan-plugin-updates.mjs`：从 profile 的 `dependencies` 与 policy 的并集里发现插件。
+   `@deepseek-ai/*` 官方包跳过；未列在 `dsh.profile.bundles` 的禁用插件跳过（即使 policy
+   写了 `auto`）；`link:`/`file:` 本地插件只报告 `local-source`；URL/git 等非 registry
+   依赖必须由 policy 指定可信来源，否则只报告 `source-policy-required`。选中插件默认按
+   npm 跟踪；字符串 `auto` 保留为显式登记，`manual` 可让已启用插件退出自动更新。
+   **registry 项**先查 `npm view <name>@latest version`，再取该版本完整 manifest；
+   若最新版不兼容，则列出稳定版本（不回退到预发布版），从新到旧查找第一个兼容版本。
+   注意：`npm view pkg engines peerDependencies --json` 在包没有 engines 时只回 peer
+   本身，不能用；必须 `npm view pkg@ver --json`。兼容按 loader 规则判定（`engines.dsh`
+   优先；否则所有 `@deepseek-ai/dsh*` peer；`includePrerelease: true`）。
+   **`source:"github-release"` 项**从 policy 给出的可信 GitHub releases 列表取稳定 tag；
+   若最新稳定版不兼容，同样从新到旧查找第一个兼容版本。每个候选都要从 policy 指定的
+   镜像下载 `.tgz` 与 `.sha256`，核对 SHA-256、包内 `package/package.json` 的
+   name/version，并从该 manifest 判兼容；校验失败即 planning error，不会回退到更旧版本。
 2. 兼容 → 先备份 profile 的 `package.json` / `pnpm-lock.yaml` / `pnpm-workspace.yaml`，
    再 `dsh plugin --profile web add <installSpec> --save-exact`（与 plugin_manager
    同一个 pnpm 入口）。registry 的 installSpec 是 `pkg@ver`；GitHub release 项是校验过的
    镜像 tarball URL。失败则还原三个文件并 `dsh plugin ... install --frozen-lockfile` 恢复。
 3. **不改启用状态**：只改依赖版本与 lock；`dsh.profile.bundles` 保持原样（dshmarket
    继续 disabled、dsh-cost-meter 继续 enabled）。
-4. 不兼容的新版 → 记 WARN 跳过、不安装（等上游或我适配）。
+4. 所有稳定新版都不兼容 → 记 WARN 并报告尝试过的版本；不安装、不改第三方源码。
+   若阻断 DSH 更新的插件有可用的兼容新版，`update-dsh.ps1` 会在闸门前生成插件计划并以
+   `-PluginPlanFile` 传给 `compat-gate.ps1`；计划目标一致且条目为 `available` 时，
+   闸门输出 `AUTO-READY` 并放行，随后同一轮更新安装该插件版本。目标不一致、格式损坏、
+   非 `available` 的计划永远不会用于放行。
 5. 日志（`update.log`）以 `plugin update:` 开头：`plugin dsh-cost-meter updated 1.9.129 -> 1.9.130`
-   / `... is up to date (x)` / `... latest x is not compatible with DSH y [...]; skipped`。
+   / `... is up to date (x)` / `... latest x is not compatible with DSH y [...]; skipped`，
+   以及 `plugin update preplan: N compatible update(s) available for gate`。
    GitHub release 项会写 `... updated 1.3.1 -> 1.3.2 via github-release`。
    DSH 在运行时会写 `plugin updates deferred: DSH server is running (PID …)`（exit 0）。
 
-策略：`plugin-update-policy.json` 的 `plugins` 对象。registry 项为字符串 `auto`；
-镜像发布项为 `{ mode:"auto", source:"github-release", repository, artifactUrlTemplate,
-checksumUrlTemplate }`。当前 `dsh-live-compact` 指向
+策略：`plugin-update-policy.json` 的 `plugins` 对象只为**来源或显式选择**服务。已启用的
+registry 依赖没有条目也自动跟踪；字符串 `auto` 是显式登记；`manual` 是退出自动更新；
+镜像/GitHub 发布项必须显式配置为 `{ mode:"auto", source:"github-release", repository,
+artifactUrlTemplate, checksumUrlTemplate }`。当前 `dsh-live-compact` 指向
 `Tranquillitatis-Lab/dsh-live-compact` 的**稳定版** GitHub Release，并从
 `download.merkyorlynn.com/downloads/plugins/` 下载 `{version}.tgz` 和对应 `.sha256`。
 GitHub release 是版本来源，镜像与校验文件是安装/完整性来源；校验和与 tarball 同域，
 能发现下载损坏/错包，但不构成对镜像站独立的安全背书。
-新装第三方插件默认不列即不自动动。`-ReportOnly` 仅打印计划（`-CheckOnly` 会带上）。
-字符串 `auto` 只作用于有版本号的 registry 依赖（`link:`/`file:`/git 跳过）；
-GitHub-release 对象允许 `https:` 镜像依赖。`link:` 自制插件不在此机制内。
+新装的已启用 registry 插件无需改策略就会自动跟踪；未配置可信来源的 URL/git 插件只会
+被报告，不会自动下载或安装。`link:`/`file:` 自制插件由各自仓库维护，不在此机制内。
+禁用插件不会被自动更新。`-ReportOnly` 仅打印计划（`-CheckOnly` 会带上）。
 
 演练（不动真 profile，用隔离 DSH_HOME）：
 
@@ -458,8 +471,9 @@ pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\tes
 - [ ] `verify-launcher.ps1` 的 compaction 三项全 PASS。
 - [ ] `verify-launcher.ps1` 的 compat gate 三项全 PASS，且无 pending decision。
 - [ ] 闸门演练：`compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly` 报 BLOCKED 且不写文件。
-- [ ] `verify-launcher.ps1` 的 plugin update files/policy、engines evaluator tests、release resolver tests 全 PASS。
-- [ ] `update-plugins.ps1 -ReportOnly` 列出各 registry 插件版本（up to date 或 available）。
+- [ ] `verify-launcher.ps1` 的 plugin update files/policy、engines evaluator tests、release resolver tests、plugin update planner tests、compat gate update-rescue tests 全 PASS。
+- [ ] `update-plugins.ps1 -ReportOnly` 列出已启用非官方插件（自动发现的 registry 项、up to date 或 available）；禁用项显示 skipped，本地插件显示 local 原因。
+- [ ] 在隔离 profile 里放一个已启用 registry 插件且不写 policy：planner 应返回 `discovered:true`；禁用插件应返回 `skipped/disabled`；未配置可信来源的 URL 插件应返回 `skipped/source-policy-required`。
 
 ---
 
@@ -527,6 +541,7 @@ pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\tes
 | 2026-12-26 | 0.4.0-alpha.1 | 24.22.3 | 放宽三个自制插件 `engines.dsh` 并保留 0.3.x；compaction 生成器显式写 `retainTail: true`；`newest` 自动更新成功（闸门 clear、UI 补丁 ensured、compaction regenerated 到 alpha.1、dsh-cost-meter 1.9.126→1.9.127） | 通过（verify P32 WARN0 FAIL0；reportkit 18/18；compaction 13/13、alpha.1 依赖树复测） |
 | 2026-12-26 | 0.4.0-alpha.2 | 24.22.3 | `newest` 更新到 alpha.2；UI 补丁 ensured；compaction patch 重建；插件检查时 dsh-cost-meter 已为 1.9.130 | 更新成功；随后发现 peak-valley 1.2.6 因 timer→std:timer 迁移处于 pending |
 | 2026-12-27 | 0.4.0-alpha.2 | 24.22.3 | peak-valley 1.2.7 注入 `std:timer`；兼容策略与日检清单改为实际 profile 对象（compaction-custom 未装、dsh-live-compact 启用）；插件更新器新增 GitHub stable+镜像+校验和来源，隔离 DSH_HOME 实测 1.3.1→1.3.2 | 通过（peak-valley active；规划器回归测试；隔离升级恢复 bundle 列表） |
+| 2026-12-27 | 0.4.0-alpha.2 | 24.22.3 | 插件更新改为自动发现所有已启用非官方 profile 依赖；registry/GitHub 从新到旧选择最高兼容稳定版；禁用、本地 link、未信任 URL 仅报告；闸门接入同目标插件预检计划，可自动救援的 blocker 标记 AUTO-READY | 通过（verify-launcher PASS=34；planner 回归含自动发现/稳定版回退/禁用与信任边界；compat gate update-rescue 测试全过） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
@@ -576,6 +591,7 @@ node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channe
 node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.mjs" --channel next
 node "$env:LOCALAPPDATA\DSH Win Quick Launcher\resolve-dsh-release.test.mjs"
 node "$env:LOCALAPPDATA\DSH Win Quick Launcher\plan-plugin-updates.test.mjs"
+node "$env:LOCALAPPDATA\DSH Win Quick Launcher\compat-gate.test.mjs"
 
 # 运行中的 DSH
 Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
@@ -586,13 +602,13 @@ Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
 Get-NetTCPConnection -LocalPort 3081 -State Listen
 
 # 自检
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\verify-launcher.ps1"
+pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\verify-launcher.ps1"
 
 # 只检查当前 newest 目标
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel newest
+pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -CheckOnly -Channel newest
 
 # 手动更新 newest（必须先关闭所有 DSH；仍经过闸门）
-powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -Channel newest
+pwsh -NoProfile -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\DSH Win Quick Launcher\update-dsh.ps1" -Channel newest
 
 # 压缩 preset 补丁：手动重建 / 校验
 cd %DSH_FINANCE%\dsh-compaction-custom

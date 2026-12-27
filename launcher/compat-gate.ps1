@@ -3,7 +3,8 @@
 .SYNOPSIS
   Compatibility gate: would the target DSH version keep every non-official
   profile plugin loadable? Blocks the update when a "block"-policy plugin
-  would be refused, and queues a decision for the daily compat check.
+  would be refused, unless a trusted plugin update plan proves a compatible
+  newer version is available. Queues a decision when unresolved blockers remain.
 
 .DESCRIPTION
   Runs check-engines.mjs (loader-faithful SemVer evaluation) against the
@@ -13,12 +14,20 @@
     - error   -> exit 2 (evaluator/structural failure; caller should defer)
   "allow-disable" plugins never block; they are reported as degraded.
   "ignore" plugins are skipped entirely.
+  When -PluginPlanFile is supplied by update-dsh.ps1, a block-policy plugin
+  that the planner can update to a compatible active release is reported as
+  AUTO-READY and does not block; update-plugins.ps1 performs that install after
+  the DSH update. An absent, malformed, or target-mismatched plan never rescues
+  a blocker.
 
 .PARAMETER TargetVersion
   The DSH version about to be installed.
 
 .PARAMETER ReportOnly
   Evaluate and report; never write or delete the decision file.
+
+.PARAMETER PluginPlanFile
+  Optional JSON plan produced by plan-plugin-updates.mjs for this target.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File compat-gate.ps1 -TargetVersion 0.4.0 -ReportOnly
@@ -31,6 +40,7 @@ param(
     [string]$ProfileDir = '',
     [string]$PolicyFile = '',
     [string]$DecisionFile = '',
+    [string]$PluginPlanFile = '',
     [switch]$ReportOnly
 )
 
@@ -65,8 +75,32 @@ try {
         }
     }
 
+    $planByName = @{}
+    if ($PluginPlanFile) {
+        if (-not (Test-Path -LiteralPath $PluginPlanFile)) {
+            Say 'plugin update plan missing; only installed declarations can be evaluated'
+        } else {
+            try {
+                $pluginPlan = Get-Content -Raw -LiteralPath $PluginPlanFile -Encoding UTF8 | ConvertFrom-Json
+                if ($pluginPlan.error) {
+                    Say 'plugin update plan has an error; automatic update candidates ignored'
+                } elseif ([string]$pluginPlan.dshVersion -ne $TargetVersion) {
+                    Say "plugin update plan targets $($pluginPlan.dshVersion), not $TargetVersion; automatic update candidates ignored"
+                } else {
+                    foreach ($planned in @($pluginPlan.plugins)) {
+                        if ($planned.name) { $planByName[[string]$planned.name] = $planned }
+                    }
+                }
+            } catch {
+                Say 'plugin update plan unreadable; automatic update candidates ignored'
+                $planByName = @{}
+            }
+        }
+    }
+
     $blocked = @()
     $degraded = @()
+    $autoUpdatable = @()
     foreach ($plugin in $result.plugins) {
         $mode = $policy.plugins[$plugin.name]
         if (-not $mode) { $mode = $policy.default }
@@ -82,6 +116,23 @@ try {
             requirement = $requirement
             manifest    = $plugin.manifestPath
             mode        = $mode
+        }
+        if ($mode -eq 'block' -and $planByName.ContainsKey([string]$plugin.name)) {
+            $planned = $planByName[[string]$plugin.name]
+            if ($planned.status -eq 'available') {
+                $autoUpdatable += [ordered]@{
+                    name         = $plugin.name
+                    installed    = $plugin.version
+                    target       = $planned.latest
+                    source       = $planned.source
+                    installSpec  = $planned.installSpec
+                    currentRange = $requirement
+                    planVersion  = $planned.dshVersion
+                }
+                $sourceNote = if ($planned.source -and $planned.source -ne 'npm') { " via $($planned.source)" } else { '' }
+                Say "AUTO-READY: $($plugin.name) $($plugin.version) -> $($planned.latest)$sourceNote will satisfy DSH $TargetVersion after its automatic update"
+                continue
+            }
         }
         if ($mode -eq 'allow-disable') {
             $degraded += $entry
@@ -101,6 +152,7 @@ try {
                 status      = 'pending-assessment'
                 plugins     = $blocked
                 degraded    = $degraded
+                autoUpdatable = $autoUpdatable
                 profile     = $ProfileDir
             }
             $decision | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $DecisionFile -Encoding UTF8
@@ -110,6 +162,7 @@ try {
     }
 
     foreach ($entry in $degraded) { Say "note: $($entry.name) will be disabled after the update (allow-disable)" }
+    if ($autoUpdatable.Count -gt 0) { Say "gate: $($autoUpdatable.Count) blocker(s) have compatible plugin updates queued for the post-update plugin step" }
     Say "gate: clear for DSH $TargetVersion ($($result.plugins.Count) plugin(s) evaluated)"
     if ((Test-Path -LiteralPath $DecisionFile) -and -not $ReportOnly) {
         $old = Get-Content -Raw -LiteralPath $DecisionFile | ConvertFrom-Json
