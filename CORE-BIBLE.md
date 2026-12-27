@@ -49,7 +49,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter` = `block`；**`dshmarket` = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
-- 最新已知良好快照：`snapshots/20261226-121351-0.4.0-alpha.1.json`（DSH 0.4.0-alpha.1 + peak-valley 1.2.6 + reportkit 0.8.4 + compaction 1.1.1）。
+- 最新已知良好快照：`snapshots/20261227-122038-0.4.0-alpha.2.json`（DSH 0.4.0-alpha.2 + peak-valley 1.2.7 active + reportkit 0.8.4 + dsh-live-compact 1.3.1；旧快照保留）。
 - 第三方插件现状（2026-12-27）：dsh-cost-meter **1.9.130**（registry；`engines.dsh:"*"`）；dsh-live-compact **1.3.1**（官方镜像 tarball；GitHub/镜像已有稳定版 1.3.2，已加入 `plugin-update-policy.json`，下次无 DSH 运行时自动升级）；dshmarket **1.89.0**（用户禁用、不在 profile bundles 里；npm latest 1.89.1，策略 auto 只更新依赖、不改启用状态）。
 - 插件版本：peak-valley **1.2.7**（`std:timer` 修复，现已重新组合并 active）、reportkit **0.8.4**、compaction 源码 **1.1.1**（当前 profile 未安装）。
 
