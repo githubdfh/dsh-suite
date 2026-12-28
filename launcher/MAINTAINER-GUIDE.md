@@ -358,9 +358,9 @@ node check-patch.mjs
 - 评估器 `check-engines.mjs` 用 DSH 安装里的 semver 包，按 Loader 规则判定：
   `engines.dsh` 存在时单独决定；否则全部 `@deepseek-ai/dsh*` peer 范围都要
   满足；两者皆无则任何版本可加载。预发布语义与 npm 一致。
-- 策略在 `compat-policy.json`：`block`（默认，自制插件一律 block——放宽
+- 策略在 `compat-policy.json`：`block`（默认，启用中的插件一律 block——放宽
   声明必须经评估+批准，绝不自动）、`allow-disable`（接受暂缺，更新优先）、
-  `ignore`（不参与判定，如长期禁用的 dshmarket）。
+  `ignore`（用户明确接受后果时不参与判定）。
 - 闸门自身出错（node 缺失、评估器异常）→ 更新延后（fail-closed），记 WARN。
 - 手动强制更新：`update-dsh.ps1 -Channel newest -SkipGate`（记 WARN；只在
   明确知道后果时用）。
@@ -406,8 +406,8 @@ GitHub release 镜像安装的插件（当前为 `dsh-live-compact`）由
    再 `dsh plugin --profile web add <installSpec> --save-exact`（与 plugin_manager
    同一个 pnpm 入口）。registry 的 installSpec 是 `pkg@ver`；GitHub release 项是校验过的
    镜像 tarball URL。失败则还原三个文件并 `dsh plugin ... install --frozen-lockfile` 恢复。
-3. **不改启用状态**：只改依赖版本与 lock；`dsh.profile.bundles` 保持原样（dshmarket
-   继续 disabled、dsh-cost-meter 继续 enabled）。
+3. **不改启用状态**：只改依赖版本与 lock；`dsh.profile.bundles` 保持原样（当前
+   dshmarket 与 dsh-cost-meter 均 enabled；被用户禁用的插件不会因更新而启用）。
 4. 所有稳定新版都不兼容 → 记 WARN 并报告尝试过的版本；不安装、不改第三方源码。
    若阻断 DSH 更新的插件有可用的兼容新版，`update-dsh.ps1` 会在闸门前生成插件计划并以
    `-PluginPlanFile` 传给 `compat-gate.ps1`；计划目标一致且条目为 `available` 时，
@@ -542,6 +542,8 @@ pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\tes
 | 2026-12-26 | 0.4.0-alpha.2 | 24.22.3 | `newest` 更新到 alpha.2；UI 补丁 ensured；compaction patch 重建；插件检查时 dsh-cost-meter 已为 1.9.130 | 更新成功；随后发现 peak-valley 1.2.6 因 timer→std:timer 迁移处于 pending |
 | 2026-12-27 | 0.4.0-alpha.2 | 24.22.3 | peak-valley 1.2.7 注入 `std:timer`；兼容策略与日检清单改为实际 profile 对象（compaction-custom 未装、dsh-live-compact 启用）；插件更新器新增 GitHub stable+镜像+校验和来源，隔离 DSH_HOME 实测 1.3.1→1.3.2 | 通过（peak-valley active；规划器回归测试；隔离升级恢复 bundle 列表） |
 | 2026-12-27 | 0.4.0-alpha.2 | 24.22.3 | 插件更新改为自动发现所有已启用非官方 profile 依赖；registry/GitHub 从新到旧选择最高兼容稳定版；禁用、本地 link、未信任 URL 仅报告；闸门接入同目标插件预检计划，可自动救援的 blocker 标记 AUTO-READY | 通过（verify-launcher PASS=34；planner 回归含自动发现/稳定版回退/禁用与信任边界；compat gate update-rescue 测试全过） |
+| 2026-12-27 | 0.4.0-rc.1 | 24.22.3 | `newest` 自动更新到 rc.1；UI 补丁、compaction 补丁重建成功；已启用插件自动更新到 cost-meter 1.9.133、live-compact 1.3.3、dshmarket 1.89.1 | 通过（verify P34；rc.1 无独立指引目录，alpha.3 仅类型声明变化） |
+| 2026-12-28 | 0.4.0-rc.1 | 24.22.3 | 用户确认后把已启用 dshmarket 从 `ignore` 改为 `block`；同步 CORE-BIBLE、运行手册与每日任务为实际 profile 清单 | 通过（verify-launcher PASS=34 WARN=0 FAIL=0；闸门干跑 clear；活体 prompt 已更新并导出） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

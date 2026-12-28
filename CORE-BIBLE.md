@@ -2,7 +2,7 @@
 
 > **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
 > 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
-> 最后校准：2026-12-27 · installed DSH `0.4.0-alpha.2` · 更新选择器 `newest`（当前目标 `0.4.0-rc.1`，等待下次更新；peak-valley 1.2.7 已 active）。
+> 最后校准：2026-12-28 · installed DSH `0.4.0-rc.1` · 更新选择器 `newest`（当前目标同为 `0.4.0-rc.1`；五个非官方插件均 active）。
 
 ## 1. 这是什么
 
@@ -41,16 +41,16 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 
 ## 3. 今天的事实（基线，必须与新报告对比）
 
-- DSH 安装：`0.4.0-alpha.1`（2026-12-26 12:05:43 由 `0.3.0-rc.5` 自动更新）；当日观测 dist-tags：`latest=0.3.0-rc.4`、`next=0.3.0-rc.5`、`alpha=0.4.0-alpha.1`；`newest` 动态解析为 `0.4.0-alpha.1`（matchedTags=`alpha`）。
+- DSH 安装：`0.4.0-rc.1`（2026-12-27 12:45:42 自动更新）；2026-12-28 观测 dist-tags：`latest=0.4.0-rc.1`、`next=0.4.0-rc.1`、`alpha=0.4.0-alpha.3`、`stage=0.0.0-stage.1`；`newest` 动态解析为 `0.4.0-rc.1`（matchedTags=`latest,next`）。
 - **选择器 `newest`**：写在 `launcher\update-dsh.vbs` 的 `-Channel newest`；`launcher\resolve-dsh-release.mjs` 每次从 npm 当前全部 dist-tags 取最高 semver（不把 `latest`/`next` 标签当最高），并动态核对目标 `engines.node`。`-Channel latest|next|alpha` 仍可手动固定通道。
 - Windows 计划任务 **`DSH Harness Auto Update`**：登录后 1 分钟 + 每天 10:00 → `update-dsh.vbs` → `update-dsh.ps1`。
 - DSH schedule **`插件兼容检查`**：id `schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11`，每天 10:05 Asia/Shanghai，
   投递到本会话 `<this-session>`；prompt 的**活体**在 DSH schedule 存储，
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
-- 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter` = `block`；**`dshmarket` = `ignore`**（`enabled:false` 是用户选择，不要擅自启用）。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
-- 最新已知良好快照：`snapshots/20261227-123424-0.4.0-alpha.2.json`（DSH 0.4.0-alpha.2 + peak-valley 1.2.7 active + reportkit 0.8.4 + dsh-live-compact 1.3.1；含插件自动发现与兼容更新功能；旧快照保留）。
-- 第三方插件现状（2026-12-27）：dsh-cost-meter **1.9.130**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.3.1**（官方镜像 tarball；GitHub/镜像已有稳定版 1.3.2，已加入 `plugin-update-policy.json`，下次无 DSH 运行时自动升级）；dshmarket **1.89.0**（用户禁用、不在 profile bundles 里；即使 policy 写 auto 也跳过，npm latest 1.89.1 只报告，不安装、不启用）。
+- 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter`、`dshmarket` 均为 `block`。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
+- 最新已知良好快照：`snapshots/20261228-121835-0.4.0-rc.1.json`（DSH 0.4.0-rc.1 + peak-valley 1.2.7 active + reportkit 0.8.4 + dsh-live-compact 1.3.3 + dsh-cost-meter 1.9.133 + dshmarket 1.89.1 enabled）。
+- 第三方插件现状（2026-12-28）：dsh-cost-meter **1.9.133**（registry；`engines.dsh:"*"`；启用即自动发现；npm 最新 1.9.134 待自动升级）；dsh-live-compact **1.3.3**（官方镜像 tarball；GitHub/镜像稳定版 1.3.4 待自动升级）；dshmarket **1.89.1**（当前已启用、active；策略已改为 `block`；npm 已是最新，只改依赖版本，不改启用状态）。
 - 插件版本：peak-valley **1.2.7**（`std:timer` 修复，现已重新组合并 active）、reportkit **0.8.4**、compaction 源码 **1.1.1**（当前 profile 未安装）。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
@@ -82,7 +82,7 @@ resolve-dsh-release.mjs --channel <channel>
   `…narrowExpanded:false,rightbar:widths.rightbar` → `true`（**锚点字符串在 patch-dsh-ui.ps1 与 verify-launcher.ps1 各有一份，必须同步改**）。
 - **compaction 补丁**：`build-preset-patch.mjs` 头部写 `# Source DSH version: <ver>`；生成物逐字复制 5 个 preset 的插件列表，只换压缩行；
   自动发现 preset（已知 5 个必须存在）。`已是最新` 时若戳 ≠ 安装版本也会重建；`-CheckOnly` 下只报不写。
-- **profile 插件更新** `update-plugins.ps1`：`plan-plugin-updates.mjs` 自动发现 profile 中全部非官方依赖；只有 `dsh.profile.bundles` 里的已启用插件参与更新。已启用 registry 依赖无需 policy 默认按 npm 跟踪；`manual` 退出自动更新；已禁用的 `dshmarket` 即使 policy 写 `auto` 也跳过；`link:`/`file:` 只报告 `local-source`；未配置可信来源的 URL/git 插件只报告 `source-policy-required`。每个来源从新到旧选择声明接受目标 DSH 的**最高稳定版**：registry 若 `@latest` 不兼容会回退检查更旧稳定版；`source:"github-release"`（dsh-live-compact）通过可信 GitHub releases 列表选稳定版，并逐个核对 policy 指定镜像 tarball 的 `.sha256` 和包内清单（校验失败即终止，不降级到更旧版本）。均用 loader 规则验证候选版本 → 兼容才装；registry 用 `<pkg>@<ver>`、镜像项用 tarball URL，经 `dsh plugin --profile web add <installSpec> --save-exact`；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**。没有兼容新版就只记 WARN/error，不安装、不改第三方源码。只在无 DSH 运行时执行（持有 update.lock）。
+- **profile 插件更新** `update-plugins.ps1`：`plan-plugin-updates.mjs` 自动发现 profile 中全部非官方依赖；只有 `dsh.profile.bundles` 里的已启用插件参与更新。已启用 registry 依赖无需 policy 默认按 npm 跟踪；`manual` 退出自动更新；未在 `dsh.profile.bundles` 中启用的依赖即使 policy 写 `auto` 也跳过；`link:`/`file:` 只报告 `local-source`；未配置可信来源的 URL/git 插件只报告 `source-policy-required`。每个来源从新到旧选择声明接受目标 DSH 的**最高稳定版**：registry 若 `@latest` 不兼容会回退检查更旧稳定版；`source:"github-release"`（dsh-live-compact）通过可信 GitHub releases 列表选稳定版，并逐个核对 policy 指定镜像 tarball 的 `.sha256` 和包内清单（校验失败即终止，不降级到更旧版本）。均用 loader 规则验证候选版本 → 兼容才装；registry 用 `<pkg>@<ver>`、镜像项用 tarball URL，经 `dsh plugin --profile web add <installSpec> --save-exact`；先备份 package.json/pnpm-lock.yaml/pnpm-workspace.yaml，失败还原并 `install --frozen-lockfile`；**不改 `dsh.profile.bundles`**。没有兼容新版就只记 WARN/error，不安装、不改第三方源码。只在无 DSH 运行时执行（持有 update.lock）。
 - 记录位置：`launcher\update.log`（经 junction 实为 `%DSH_WORKSPACE%\dsh\dsh-suite\launcher\update.log`）、`ui-patch.log`、`dsh-suite\relocation.log`。
 
 ## 5. 决策循环（闸门 → 每日检查 → 你批准 → 修复 → 放行）
@@ -149,7 +149,7 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 - **PS 5.1 读 UTF-8 无 BOM 的 package.json**：`Get-Content -Raw` 默认按 ANSI 解码会乱码且 `ConvertFrom-Json` 报错（dshmarket 的 package.json 含中文描述）。脚本里读 JSON 一律加 `-Encoding UTF8`。
 - **compaction 生成器**：写代码时的 `!includes` 反写曾让 5 个 preset 全部报错——自检/生成器报错时先读源码；生成器对结构变化 fail-closed。
 - **`relocate.pending` 旧标志**已在迁移完成后删除；`relocation.log` 可留作历史。
-- **dshmarket**：用户长期禁用，闸门 `ignore`；不要因为"兼容了"就擅自启用。
+- **dshmarket**：2026-12-28 实际已启用并 active，闸门策略已改为 `block`。启用状态由用户控制，任何更新器都不得自动切换 `dsh.profile.bundles`。
 - **重建 DSH 安装包内的文件**（UI 补丁）在下次升级后被覆盖，由更新器自动重打，无需手工。
 - **闸门 clear ≠ 运行时 active**：2026-12-27 的 alpha.2 升级中，peak-valley 1.2.6 声明范围通过闸门，却因 timer 服务键在 alpha.2 从 `timer` 改为 `std:timer` 而 `fiberPhase=pending`。日报必须读 `plugin_manager list_plugins` 的实际 fiber，不能只看闸门/启动器自检。修复版 1.2.7 的来源见 peak-valley CHANGELOG。
 - **dsh-live-compact 发布快于 npm**：npm latest 停在 1.3.0，官方 GitHub release/镜像已到 1.3.2。不能再拿 npm latest 当它的新版判断；`plugin-update-policy.json` 用 `github-release` 对象取稳定 tag、核对镜像 `.tgz` 的 `.sha256` 与包内 manifest 后再更新。校验和与包同域，能防损坏/错包，不是独立供应链签名。

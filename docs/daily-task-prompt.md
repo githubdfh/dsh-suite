@@ -4,7 +4,7 @@
 - title: 插件兼容检查
 - rrule: DTSTART;TZID=Asia/Shanghai:20261212T100500 / RRULE:FREQ=DAILY
 - target: session <session-id>
-- exportedAt: 2026-12-27 12:32:36
+- exportedAt: 2026-12-28 21:56:03
 
 Live copy is managed by DSH schedule_edit; this file is a reference.
 
@@ -33,11 +33,11 @@ Live copy is managed by DSH schedule_edit; this file is a reference.
 
 ## 3. 盘点实际对象
 - 读 %USERPROFILE%/.dsh/profiles/web/package.json 的 dependencies 与 dsh.profile.bundles（profiles/desktop 存在也读）；@deepseek-ai/* 官方包跳过，其余全查。**清单以 profile 实际为准，不要按旧记忆审计**。
-- 当前已知（2026-12-27 同步；之后以实际为准）：
+- 当前已知（2026-12-28 同步；之后以实际为准）：
   - 自制 link：@local/dsh-peak-valley → D:/workshop/work/dsh/dsh-peak-valley（Host 用 Cordis timer：0.4.0-alpha.2 起必须注入 `std:timer`；仅通过 engines 闸门不等于 fiber active）。
   - 自制 link：@local/dsh-plugin-reportkit → D:/workshop/work/dsh/reportkit/dsh-plugin。
   - @local/dsh-compaction-custom 源码在 D:/workshop/work/dsh/dsh-suite/dsh-compaction-custom，但自 2026-12-26 起已不在当前 profile，不能当成已安装插件；其生成补丁仍由更新器维护，生成器/测试照旧核对。若未来重新安装，再按 preset override bundle 核对 version 戳、全部 preset、check-patch。
-  - registry：dsh-cost-meter（策略 block；policy 显式 auto，但无条目也会因启用而被自动发现；每轮读实际 engines/peer 并查 npm 最高兼容稳定版）、dshmarket（用户 disabled、策略 ignore；不在 dsh.profile.bundles，因此即使 policy 写 auto 也不会自动更新，不要启用）。
+  - registry：dsh-cost-meter（策略 block；policy 显式 auto，但无条目也会因启用而被自动发现；每轮读实际 engines/peer 并查 npm 最高兼容稳定版）、dshmarket（策略 block；当前实际已启用且 active；每轮读实际 engines/peer 并查 npm 最高兼容稳定版，启用状态由用户控制，不得自动切换）。
   - dsh-live-compact（当前真实启用的第三方压缩插件，profile 依赖是官方镜像 URL 的 .tgz，不是 npm 版本号）：每轮读实际安装版本与 fiber。npm latest 可能落后；自动更新版本源是 Tranquillitatis-Lab/dsh-live-compact 的稳定 GitHub Release，安装源是 download.merkyorlynn.com 的 {version}.tgz，并由 .sha256 与包内 manifest 核验。更新日志应含 `via github-release`；该仓库用 plugin-update-policy.json 对象管理，不要用 npm latest 判新旧。
 - 自制 UI 补丁：patch-dsh-ui.ps1 改 dsh-client-ui-layout/lib/client.js 的 narrowExpanded:false→true。当前锚点 `viewportWidth:window.innerWidth,narrowExpanded:false,rightbar:widths.rightbar`；每个新版本单独核对，rc.1 等预发布同样要测锚点。
 - 用 plugin_manager list_plugins/list_bundles 核对每个非官方插件 enabled 与实际 fiberPhase；`pending`/拒载要在报告开头突出，不能只看闸门或 verify-launcher 的 PASS。compaction-custom 未安装时不要因它缺失而报运行故障。
