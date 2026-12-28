@@ -1,0 +1,29 @@
+{
+  "takenAt": "2026-12-28 21:58:31",
+  "label": "DSH 0.4.0-rc.1 verified; dshmarket enabled and gated block; actual profile synced 2026-12-28",
+  "dshVersion": "0.4.0-rc.1",
+  "compactionStamp": "0.4.0-rc.1",
+  "monorepoHead": "2469fa40431685d3e1cdee0a69c73f437262cf54",
+  "components": [
+    {
+      "id": "dsh-suite",
+      "branch": "master",
+      "head": "2469fa40431685d3e1cdee0a69c73f437262cf54",
+      "dirty": 0
+    },
+    {
+      "id": "peak-valley",
+      "branch": "master",
+      "head": "845f8d615d0068764c5533f2ace84b940a78ed01",
+      "dirty": 0
+    },
+    {
+      "id": "reportkit",
+      "branch": "master",
+      "head": "36e44b6ef56de47a4ba372ae35a8e8bf5dfb4b31",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "2F2410A59683513CDB116C5D63ACB25423211C6E024259797FE2AE9D44BBD9CD",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
