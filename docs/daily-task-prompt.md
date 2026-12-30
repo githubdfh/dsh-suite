@@ -44,6 +44,7 @@ Live copy is managed by DSH schedule_edit; this file is a reference.
 - 跑 %USERPROFILE%/AppData/Local/DSH Win Quick Launcher/verify-launcher.ps1（默认 -Channel newest）；报告动态 release selection、Node engine、compaction 三项、compat gate 三项、pending decision、UI 锚点、plugin policy 验证。再跑 scripts/verify-all.ps1（若存在）核对仓库清洁度。
 - compat-policy.json 与 plugin-update-policy.json 是用户配置：不要改 block/allow-disable/ignore、manual/auto 选择、可信来源列表或来源模板；要改先列修复清单等批准。已启用的 registry 插件由程序自动发现，无需为新增插件手工加名单。
 - 若 profile 依赖出现清单外的新非官方插件，必须纳入检查并在报告标出；不要假设只有上述对象。更新器的 planner 会自动发现所有已启用的非官方依赖：registry 默认跟踪；`manual` 退出自动更新；禁用、`link:`/`file:`、未配置可信来源的 URL/git 会分别以 `skipped/disabled`、`local-source`、`source-policy-required` 报告。不要因为 planner 自动发现而把禁用或本地插件当故障。
+- 非自制的第三方插件只以作者官方发布为准：只接受作者的 npm 官方包或 policy 中配置的作者官方 GitHub Release/镜像。禁止本地修改第三方插件源码/清单、放宽其 engines/peer 声明、安装第三方 fork 或未发布构建来“修兼容”；作者没有发布兼容版本时保持闸门阻断并等待。自制插件仍需按批准自行适配。
 
 ## 4. 逐个判断
 - 定位源码/包目录（link 看目标；npm/URL 插件看 profile node_modules 的实际包）。

@@ -11,6 +11,7 @@
     }
   },
   "_notes": [
+    "non-homegrown plugins are updated only from releases published by their upstream authors: official npm packages or the official GitHub repository explicitly configured in this policy; never install a third-party fork, locally rewrite a third-party package or widen its engines to bypass an upstream incompatibility",
     "every enabled non-official profile dependency is discovered automatically; registry dependencies are tracked from npm even without an entry here",
     "string auto = explicitly track this registry plugin (kept for compatibility); manual opts an active plugin out",
     "disabled plugins are never auto-updated, even if this file says auto; enabled/disabled state is never changed",

@@ -409,6 +409,9 @@ GitHub release 镜像安装的插件（当前为 `dsh-live-compact`）由
 3. **不改启用状态**：只改依赖版本与 lock；`dsh.profile.bundles` 保持原样（当前
    dshmarket 与 dsh-cost-meter 均 enabled；被用户禁用的插件不会因更新而启用）。
 4. 所有稳定新版都不兼容 → 记 WARN 并报告尝试过的版本；不安装、不改第三方源码。
+   **第三方插件只接受作者官方发布**：registry 包只来自 npm 官方包，非 registry 项只来自
+   policy 配置的作者官方 GitHub Release 与镜像；禁止安装第三方 fork、修改已安装副本或
+   本地放宽其 `engines.dsh`/peer 声明来绕过闸门。作者没有发布兼容版时保持阻断并等待。
    若阻断 DSH 更新的插件有可用的兼容新版，`update-dsh.ps1` 会在闸门前生成插件计划并以
    `-PluginPlanFile` 传给 `compat-gate.ps1`；计划目标一致且条目为 `available` 时，
    闸门输出 `AUTO-READY` 并放行，随后同一轮更新安装该插件版本。目标不一致、格式损坏、
