@@ -1,9 +1,11 @@
 # Layered checkpoint compaction
 
-Version 1.1.1 adds DSH 0.4.0-alpha.1 compatibility while retaining 0.3.0-rc.1+
-support. The generated preset rows now set `retainTail: true` explicitly so
-`retainRatio: 0.12` remains effective; runtime logic in `index.js` and
-`checkpoint.js` is unchanged.
+Version 1.1.2 adapts preset discovery to DSH 0.4.1-alpha.2, where upstream
+removed `preset-cordis`. The generator and checker now derive the expected
+override set from the installed presets that carry the shipped compaction row;
+no preset name is hard-coded. Versions 1.1.1+ also set `retainTail: true` in
+the generated rows so `retainRatio: 0.12` remains effective. Runtime logic in
+`index.js` and `checkpoint.js` is unchanged.
 
 Replaces the shipped summarization directive with a value-tiered checkpoint, so
 a compacted conversation keeps what the next turn needs. Three layers share the
@@ -91,9 +93,9 @@ No third-party context plugin is installed or required. `dsh-base` already
 mounts `dsh-spill-local` + `dsh-spill-policy` (inline cap 12,500 estimated
 tokens, oversized results saved to a readable file and replaced by a head/tail
 preview plus path) and `dsh-compaction-tool-result-pruner` (8,192-char
-threshold, 4,096 head, 1,024 tail), applied before summarization. The standard,
-ptc, and cordis presets also mount the pruner inside their isolated compaction
-group. This keeps the large tool outputs out of both normal requests and the
+threshold, 4,096 head, 1,024 tail), applied before summarization. Presets that
+carry the pruner also mount it inside their isolated compaction group (on
+0.4.1-alpha.2: standard and ptc). This keeps the large tool outputs out of both normal requests and the
 summarization input, which is the first and cheapest lever; the custom backend
 only has to care about what compaction itself must preserve.
 
@@ -119,9 +121,11 @@ sync automatically:
   (forced), and on every up-to-date check it regenerates when the stamp
   differs from the installed version — covering manual `npm install` too.
   `-CheckOnly` reports staleness without writing.
-- The generator discovers all shipped presets; the five known ones are
-  required, an upstream addition without a compaction row is skipped with a
-  note.
+- The generator discovers all shipped presets. Every discovered preset that
+  still references the shipped compaction backend is required to yield a valid
+  override; one without that backend is skipped with a note. A preset removed
+  upstream (such as `preset-cordis` in 0.4.1-alpha.2) is simply absent rather
+  than a fatal stale requirement, and new presets are picked up automatically.
 - Sync failures are logged as WARN and never fail the DSH update;
   `verify-launcher.ps1` checks freshness, coverage, and structure
   (`node check-patch.mjs`).

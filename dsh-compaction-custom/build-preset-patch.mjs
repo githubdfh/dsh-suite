@@ -24,7 +24,6 @@ const PRESET_DIR = join(DSH_ROOT, 'node_modules/@deepseek-ai/dsh-web-app/presets
 const HERE = dirname(fileURLToPath(import.meta.url))
 const OUTPUT = join(HERE, 'cordis.patch.yml')
 
-const PRESETS = ['standard', 'chat', 'ptc', 'minimal', 'cordis']
 const ENGINE = '@local/dsh-compaction-custom'
 const SHIPPED = '@deepseek-ai/dsh-compaction-basic'
 // Mid-point of the tuned range: compact before the window is half full, while
@@ -71,15 +70,15 @@ function retargetCompactionRow(id, row) {
   return row
 }
 
-// Discover every shipped preset so an upstream addition is covered too; the
-// five known presets must exist and must carry the shipped compaction row.
+// Discover every shipped preset so both upstream additions and removals are
+// covered. A preset that still carries the shipped compaction row must be
+// retargeted; a preset without that backend (for example a future UI-only
+// preset) is reported and skipped. Do not hard-code preset names: upstream
+// removed preset-cordis in DSH 0.4.1-alpha.2.
 const discovered = readdirSync(PRESET_DIR)
   .filter(name => name.endsWith('.patch.yml'))
   .map(name => name.slice(0, -'.patch.yml'.length))
   .sort()
-for (const id of PRESETS) {
-  if (!discovered.includes(id)) throw new Error(`preset-${id}: missing from the installation`)
-}
 
 const blocks = []
 const skipped = []
@@ -89,7 +88,9 @@ for (const id of discovered) {
   try {
     row = retargetCompactionRow(id, extractPresetRow(id, source))
   } catch (error) {
-    if (PRESETS.includes(id)) throw error
+    // A changed row shape is fatal when this preset still claims to use the
+    // shipped backend. Only presets with no shipped backend may be skipped.
+    if (source.includes(SHIPPED)) throw error
     skipped.push(`${id}: ${error.message}`)
     continue
   }

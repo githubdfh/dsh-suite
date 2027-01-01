@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
@@ -9,10 +9,23 @@ const text = readFileSync('cordis.patch.yml', 'utf8')
 const neutral = text.replace(/!!js /g, 'JS_EXPR ')
 const docs = YAML.parse(neutral)
 if (!Array.isArray(docs)) throw new Error('root is not an array')
-const REQUIRED = ['preset-standard', 'preset-chat', 'preset-ptc', 'preset-minimal', 'preset-cordis']
+// Match the current installation, not a historical list. 0.4.1-alpha.2
+// removed preset-cordis; a stale hard-coded requirement would fail there.
+const presetDir = join(dshRoot, 'node_modules', '@deepseek-ai', 'dsh-web-app', 'presets')
+const SHIPPED = '@deepseek-ai/dsh-compaction-basic'
+const REQUIRED = readdirSync(presetDir)
+  .filter(name => name.endsWith('.patch.yml'))
+  .map(name => name.slice(0, -'.patch.yml'.length))
+  .filter(id => readFileSync(join(presetDir, `${id}.patch.yml`), 'utf8').includes(SHIPPED))
+  .map(id => `preset-${id}`)
+  .sort()
+if (REQUIRED.length === 0) throw new Error('no shipped preset carries the compaction backend')
 const entryIds = docs.map(entry => entry.id)
 for (const required of REQUIRED) {
   if (!entryIds.includes(required)) throw new Error('missing override for ' + required)
+}
+for (const id of entryIds) {
+  if (!REQUIRED.includes(id)) throw new Error('stale override for ' + id)
 }
 for (const entry of docs) {
   const id = entry.id

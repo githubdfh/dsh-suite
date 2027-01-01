@@ -12,7 +12,7 @@
 > .vbs 会弹安全提示），图标用 `assets\dsh-whale.ico`；install.ps1 按此创建。
 
 - 最后验证：2026-12-26
-- 已知可用 DSH：`0.4.0-alpha.1`
+- 已知可用 DSH：`0.4.1-alpha.2`
 - 已知可用 Node.js：`24.22.3`
 - 固定端口：`3081`
 - 更新通道：`newest`（动态取 npm 当前全部 dist-tag 中最高的 semver，含预发布）
@@ -548,6 +548,8 @@ pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\tes
 | 2026-12-27 | 0.4.0-rc.1 | 24.22.3 | `newest` 自动更新到 rc.1；UI 补丁、compaction 补丁重建成功；已启用插件自动更新到 cost-meter 1.9.133、live-compact 1.3.3、dshmarket 1.89.1 | 通过（verify P34；rc.1 无独立指引目录，alpha.3 仅类型声明变化） |
 | 2026-12-28 | 0.4.0-rc.1 | 24.22.3 | 用户确认后把已启用 dshmarket 从 `ignore` 改为 `block`；同步 CORE-BIBLE、运行手册与每日任务为实际 profile 清单 | 通过（verify-launcher PASS=34 WARN=0 FAIL=0；闸门干跑 clear；活体 prompt 已更新并导出） |
 | 2027-01-01 | 0.4.0-rc.1 → 0.4.1-alpha.2 | 24.22.3 | 修复 `update-dsh.ps1` 预检计划传递：顶层不再误用 `Sync-CompactionPreset` 函数局部的 `$node`，统一使用已解析的 `$nodeCommand`；缺少 planner/policy 时显式 WARN；新增 `update-dsh-preplan.test.mjs` 回归测试 | 通过（回归 2/2；verify-launcher 增加预检 wiring 检查；真实计划与闸门手动验证 clear，等待下一次 DSH 关闭触发实际更新） |
+| 2027-01-01 | 0.4.0-rc.1 → 0.4.1-alpha.2 | 24.22.3 | 真实更新确认预检修复生效（`plugin update preplan: 3 compatible update(s)`、AUTO-READY、gate clear、清除过期决策）；UI 补丁 ensured；cost-meter 更新到 1.9.155、dshmarket 更新到 1.89.4；compaction 补丁重建 exit 1（`preset-cordis` 已移除）；dsh-live-compact 更新失败并回滚（headless profile 仍锁 1.3.1，DSH 1.3.1 兼容性预检拒绝） | 部分成功：DSH 已升级；两个后置步骤失败，已记录为 `updaterIssues` |
+| 2027-01-02 | 0.4.1-alpha.2 | 24.22.3 | compaction 逻辑改到 1.1.2：生成器/检查器动态发现带 shipped compaction 行的 preset，不再硬编码 5 个；为 web/headless 均安装作者官方 dsh-live-compact 1.4.3（1.4.3 镜像哈希 `708290829aef5457501401d5c93ddbaf8efecc2bf8eb86e92962382c6e13543f`）并恢复 bundle 选择；未使用版本豁免 | 待最终重启：当前 DSH 进程仍持有旧插件内存快照，磁盘 profile 已是 1.4.3；compaction 重建与 4-preset 校验通过 |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

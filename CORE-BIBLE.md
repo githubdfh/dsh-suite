@@ -2,7 +2,7 @@
 
 > **读我第一。** 任何接手 dsh-suite / 启动器 / 自动更新 / compaction 的 Agent 或人，先读这一页；
 > 细节按需读 `docs/ARCHITECTURE.md` 与各组件自己的文档（见第 10 节）。
-> 最后校准：2026-12-28 · installed DSH `0.4.0-rc.1` · 更新选择器 `newest`（当前目标同为 `0.4.0-rc.1`；五个非官方插件均 active）。
+> 最后校准：2027-01-02 · installed DSH `0.4.1-alpha.2` · 更新选择器 `newest`（当前目标同为 `0.4.1-alpha.2`）。
 
 ## 1. 这是什么
 
@@ -41,7 +41,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 
 ## 3. 今天的事实（基线，必须与新报告对比）
 
-- DSH 安装：`0.4.0-rc.1`（2026-12-27 12:45:42 自动更新）；2026-12-28 观测 dist-tags：`latest=0.4.0-rc.1`、`next=0.4.0-rc.1`、`alpha=0.4.0-alpha.3`、`stage=0.0.0-stage.1`；`newest` 动态解析为 `0.4.0-rc.1`（matchedTags=`latest,next`）。
+- DSH 安装：`0.4.1-alpha.2`（2027-01-01 23:43:10 由 `0.4.0-rc.1` 自动更新）；dist-tags：`latest=0.4.0-rc.2`、`next=0.4.0-rc.2`、`alpha=0.4.1-alpha.2`、`stage=0.0.0-stage.1`；`newest` 动态解析为 `0.4.1-alpha.2`（matchedTags=`alpha`）。
 - **选择器 `newest`**：写在 `launcher\update-dsh.vbs` 的 `-Channel newest`；`launcher\resolve-dsh-release.mjs` 每次从 npm 当前全部 dist-tags 取最高 semver（不把 `latest`/`next` 标签当最高），并动态核对目标 `engines.node`。`-Channel latest|next|alpha` 仍可手动固定通道。
 - Windows 计划任务 **`DSH Harness Auto Update`**：登录后 1 分钟 + 每天 10:00 → `update-dsh.vbs` → `update-dsh.ps1`。
 - DSH schedule **`插件兼容检查`**：id `schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11`，每天 10:05 Asia/Shanghai，
@@ -49,9 +49,9 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter`、`dshmarket` 均为 `block`。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
-- 最新已知良好快照：`snapshots/20261228-215831-0.4.0-rc.1.json`（DSH 0.4.0-rc.1 + peak-valley 1.2.7 active + reportkit 0.8.4 + dsh-live-compact 1.3.3 + dsh-cost-meter 1.9.133 + dshmarket 1.89.1 enabled、闸门 `block`）。
-- 第三方插件现状（2026-12-28）：dsh-cost-meter **1.9.133**（registry；`engines.dsh:"*"`；启用即自动发现；npm 最新 1.9.134 待自动升级）；dsh-live-compact **1.3.3**（官方镜像 tarball；GitHub/镜像稳定版 1.3.4 待自动升级）；dshmarket **1.89.1**（当前已启用、active；策略已改为 `block`；npm 已是最新，只改依赖版本，不改启用状态）。
-- 插件版本：peak-valley **1.2.7**（`std:timer` 修复，现已重新组合并 active）、reportkit **0.8.4**、compaction 源码 **1.1.1**（当前 profile 未安装）。
+- 最新已知良好快照：`snapshots/20261228-215831-0.4.0-rc.1.json`（历史：DSH 0.4.0-rc.1 + peak-valley 1.2.7 + reportkit 0.8.4 + dsh-live-compact 1.3.3 + dsh-cost-meter 1.9.133 + dshmarket 1.89.1）。2027-01-01 的 alpha.2 组合尚待重启后完成运行时验证，暂不登记为新快照。
+- 第三方插件现状（2027-01-02 磁盘状态）：dsh-cost-meter **1.9.156**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.4.3**（作者官方镜像 tarball；web 与 headless profile 均已重装，当前运行进程仍是升级前缓存，待重启后确认 active）；dshmarket **1.89.4**（已启用、active；策略 `block`；只改依赖版本，不改启用状态）。
+- 插件版本：peak-valley **1.2.7**（`std:timer` 修复）、reportkit **0.10.0**（外部更新，契约测试 19/19）、compaction 源码 **1.1.2**（当前 profile 未安装；生成器已改为动态发现 preset，适配 alpha.2 移除 `preset-cordis`）。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
 
