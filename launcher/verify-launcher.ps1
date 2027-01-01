@@ -461,6 +461,15 @@ if (-not (Test-Path -LiteralPath $pluginUpdater) -or -not (Test-Path -LiteralPat
                 Add-Result 'compat gate update-rescue tests' 'FAIL' 'compat-gate.test.mjs failed'
             }
         }
+        $utest = Join-Path $dir 'update-dsh-preplan.test.mjs'
+        if (Test-Path -LiteralPath $utest) {
+            & node $utest *> $null
+            if ($LASTEXITCODE -eq 0) {
+                Add-Result 'updater preplan wiring tests' 'PASS' 'update-dsh-preplan.test.mjs'
+            } else {
+                Add-Result 'updater preplan wiring tests' 'FAIL' 'update-dsh-preplan.test.mjs failed'
+            }
+        }
     }
 }
 

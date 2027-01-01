@@ -547,6 +547,7 @@ pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\tes
 | 2026-12-27 | 0.4.0-alpha.2 | 24.22.3 | 插件更新改为自动发现所有已启用非官方 profile 依赖；registry/GitHub 从新到旧选择最高兼容稳定版；禁用、本地 link、未信任 URL 仅报告；闸门接入同目标插件预检计划，可自动救援的 blocker 标记 AUTO-READY | 通过（verify-launcher PASS=34；planner 回归含自动发现/稳定版回退/禁用与信任边界；compat gate update-rescue 测试全过） |
 | 2026-12-27 | 0.4.0-rc.1 | 24.22.3 | `newest` 自动更新到 rc.1；UI 补丁、compaction 补丁重建成功；已启用插件自动更新到 cost-meter 1.9.133、live-compact 1.3.3、dshmarket 1.89.1 | 通过（verify P34；rc.1 无独立指引目录，alpha.3 仅类型声明变化） |
 | 2026-12-28 | 0.4.0-rc.1 | 24.22.3 | 用户确认后把已启用 dshmarket 从 `ignore` 改为 `block`；同步 CORE-BIBLE、运行手册与每日任务为实际 profile 清单 | 通过（verify-launcher PASS=34 WARN=0 FAIL=0；闸门干跑 clear；活体 prompt 已更新并导出） |
+| 2027-01-01 | 0.4.0-rc.1 → 0.4.1-alpha.2 | 24.22.3 | 修复 `update-dsh.ps1` 预检计划传递：顶层不再误用 `Sync-CompactionPreset` 函数局部的 `$node`，统一使用已解析的 `$nodeCommand`；缺少 planner/policy 时显式 WARN；新增 `update-dsh-preplan.test.mjs` 回归测试 | 通过（回归 2/2；verify-launcher 增加预检 wiring 检查；真实计划与闸门手动验证 clear，等待下一次 DSH 关闭触发实际更新） |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 

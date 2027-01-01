@@ -152,6 +152,7 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 - **dshmarket**：2026-12-28 实际已启用并 active，闸门策略已改为 `block`。启用状态由用户控制，任何更新器都不得自动切换 `dsh.profile.bundles`。
 - **重建 DSH 安装包内的文件**（UI 补丁）在下次升级后被覆盖，由更新器自动重打，无需手工。
 - **闸门 clear ≠ 运行时 active**：2026-12-27 的 alpha.2 升级中，peak-valley 1.2.6 声明范围通过闸门，却因 timer 服务键在 alpha.2 从 `timer` 改为 `std:timer` 而 `fiberPhase=pending`。日报必须读 `plugin_manager list_plugins` 的实际 fiber，不能只看闸门/启动器自检。修复版 1.2.7 的来源见 peak-valley CHANGELOG。
+- **插件计划必须真的传给闸门**：2027-01-01 修复 `update-dsh.ps1` 的预检计划变量作用域。`Sync-CompactionPreset` 内的 `$node` 是函数局部变量；顶层预检改用更早解析好的 `$nodeCommand`，缺失 planner/policy 时会写 WARN。回归测试为 `update-dsh-preplan.test.mjs`。手动带计划通过不等于真实更新器传了计划，必须看 `update.log` 的 `plugin update preplan:` 与闸门 AUTO-READY 行。
 - **dsh-live-compact 发布快于 npm**：npm latest 停在 1.3.0，官方 GitHub release/镜像已到 1.3.2。不能再拿 npm latest 当它的新版判断；`plugin-update-policy.json` 用 `github-release` 对象取稳定 tag、核对镜像 `.tgz` 的 `.sha256` 与包内 manifest 后再更新。校验和与包同域，能防损坏/错包，不是独立供应链签名。
 
 ## 10. 文档地图

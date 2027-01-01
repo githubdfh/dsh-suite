@@ -22,7 +22,10 @@
   Before installing, compat-gate.ps1 evaluates every non-official profile
   plugin's version requirement against the target. A "block"-policy plugin
   that would be refused holds the update (exit 4) and queues update-blocked.json
-  for the daily compat check; "allow-disable" plugins degrade instead.
+  for the daily compat check; "allow-disable" plugins degrade instead. Before
+  gating, plan-plugin-updates.mjs is invoked for the target and its plan is
+  passed to the gate, so a block-policy plugin with an official compatible
+  release can be auto-readied for the post-update plugin step.
   -SkipGate bypasses the gate for a deliberate manual update.
 
   While this run may replace the package (after -CheckOnly and the running
@@ -209,12 +212,12 @@ function Sync-CompactionPreset {
         Write-Log "compaction preset patch stale (stamp=$stamp installed=$InstalledVersion); would regenerate" 'WARN'
         return
     }
-    $node = Get-Command node -ErrorAction SilentlyContinue
-    if (-not $node) {
+    $compactionNode = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $compactionNode) {
         Write-Log 'compaction preset sync failed: node not found on PATH' 'WARN'
         return
     }
-    $syncResult = Invoke-NativeCapture -FilePath $node.Source -ArgumentList @($builder, $DshRoot)
+    $syncResult = Invoke-NativeCapture -FilePath $compactionNode.Source -ArgumentList @($builder, $DshRoot)
     $code = $syncResult.ExitCode
     if ($code -ne 0) {
         $tail = (@($syncResult.Lines | Select-Object -Last 4) -join ' | ').Trim()
@@ -432,8 +435,8 @@ try {
         $gatePlanFile = $null
         $pluginPlanner = Join-Path $PSScriptRoot 'plan-plugin-updates.mjs'
         $pluginPolicy = Join-Path $PSScriptRoot 'plugin-update-policy.json'
-        if ($node -and (Test-Path -LiteralPath $pluginPlanner) -and (Test-Path -LiteralPath $pluginPolicy)) {
-            $planCapture = Invoke-NativeCapture -FilePath $node.Source -ArgumentList @($pluginPlanner, $profileDir, $latest, $pluginPolicy)
+        if ((Test-Path -LiteralPath $pluginPlanner) -and (Test-Path -LiteralPath $pluginPolicy)) {
+            $planCapture = Invoke-NativeCapture -FilePath $nodeCommand.Source -ArgumentList @($pluginPlanner, $profileDir, $latest, $pluginPolicy)
             if ($planCapture.ExitCode -ne 0) {
                 $planTail = (@($planCapture.Lines | Select-Object -Last 4) -join ' | ').Trim()
                 Write-Log "plugin update preplan failed (exit $($planCapture.ExitCode)): $planTail" 'WARN'
@@ -453,6 +456,8 @@ try {
                     Write-Log 'plugin update preplan returned unreadable JSON' 'WARN'
                 }
             }
+        } else {
+            Write-Log 'plugin update preplan skipped: planner or policy file is missing' 'WARN'
         }
         if ($gatePlanFile) { $gateArgs += @('-PluginPlanFile', $gatePlanFile) }
         try {
