@@ -550,6 +550,7 @@ pwsh -NoProfile -File update-plugins.ps1 -ProfileDir "$env:DSH_HOME\profiles\tes
 | 2027-01-01 | 0.4.0-rc.1 → 0.4.1-alpha.2 | 24.22.3 | 修复 `update-dsh.ps1` 预检计划传递：顶层不再误用 `Sync-CompactionPreset` 函数局部的 `$node`，统一使用已解析的 `$nodeCommand`；缺少 planner/policy 时显式 WARN；新增 `update-dsh-preplan.test.mjs` 回归测试 | 通过（回归 2/2；verify-launcher 增加预检 wiring 检查；真实计划与闸门手动验证 clear，等待下一次 DSH 关闭触发实际更新） |
 | 2027-01-01 | 0.4.0-rc.1 → 0.4.1-alpha.2 | 24.22.3 | 真实更新确认预检修复生效（`plugin update preplan: 3 compatible update(s)`、AUTO-READY、gate clear、清除过期决策）；UI 补丁 ensured；cost-meter 更新到 1.9.155、dshmarket 更新到 1.89.4；compaction 补丁重建 exit 1（`preset-cordis` 已移除）；dsh-live-compact 更新失败并回滚（headless profile 仍锁 1.3.1，DSH 1.3.1 兼容性预检拒绝） | 部分成功：DSH 已升级；两个后置步骤失败，已记录为 `updaterIssues` |
 | 2027-01-02 | 0.4.1-alpha.2 | 24.22.3 | compaction 逻辑改到 1.1.2：生成器/检查器动态发现带 shipped compaction 行的 preset，不再硬编码 5 个；为 web/headless 均安装作者官方 dsh-live-compact 1.4.3（1.4.3 镜像哈希 `708290829aef5457501401d5c93ddbaf8efecc2bf8eb86e92962382c6e13543f`）并恢复 bundle 选择；未使用版本豁免 | 待最终重启：当前 DSH 进程仍持有旧插件内存快照，磁盘 profile 已是 1.4.3；compaction 重建与 4-preset 校验通过 |
+| 2027-01-02 | 0.4.1-alpha.2 | 24.22.3 | 查明 `dsh plugin add` 持续报 `dsh-live-compact@1.3.1` 的真实来源：全局 npm `%APPDATA%\npm\node_modules\dsh-live-compact` 仍为旧版，且 headless profile 也锁旧版；将全局包用官方 npm 更新到 1.4.4，并通过正常 `dsh plugin add` 把 web/headless 从 1.4.3 更新到 1.4.4，DSH 插件预检警告消失 | 磁盘和 DSH CLI 通过；当前 DSH 进程仍持有旧清单，需关闭重启后确认 `compaction-spine` active |
 
 追加规则：每次升级/补丁变更新增一行；失败也记录，不要只留成功记录。
 
