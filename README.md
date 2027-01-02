@@ -11,8 +11,6 @@ DSH 本机适配层的 **monorepo**：启动器 + 自动更新 + 压缩后端 + 
 - `dsh-compaction-custom/` —— 自制压缩后端（只覆写 `summarize()`）与 preset 补丁生成器。
 
 两者于 2026-12-16 用 `git subtree` 并入本仓库（原有提交历史保留）。
-`peak-valley` 与 `reportkit` 是独立的相关仓库（前者有公开 GitHub 仓库），
-不在本 monorepo 内；`suite.json` 照旧登记它们，每日兼容检查照旧覆盖。
 
 部署路径没有变：`%LOCALAPPDATA%\DSH Win Quick Launcher`、
 `%DSH_FINANCE%\dsh-compaction-custom` 等旧路径都是指向仓库子目录的
