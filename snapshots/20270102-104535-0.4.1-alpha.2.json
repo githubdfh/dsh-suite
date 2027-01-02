@@ -1,0 +1,29 @@
+{
+  "takenAt": "2027-01-02 10:45:35",
+  "label": "DSH 0.4.1-alpha.2 verified active: peak-valley 1.2.7, reportkit 0.10.0, cost-meter 1.9.156, live-compact 1.4.4 (global+web+headless), dshmarket 1.89.4",
+  "dshVersion": "0.4.1-alpha.2",
+  "compactionStamp": "0.4.1-alpha.2",
+  "monorepoHead": "dc4b87f94388a9ddd4bd1e4db740bc0f72dcd9d7",
+  "components": [
+    {
+      "id": "dsh-suite",
+      "branch": "master",
+      "head": "dc4b87f94388a9ddd4bd1e4db740bc0f72dcd9d7",
+      "dirty": 0
+    },
+    {
+      "id": "peak-valley",
+      "branch": "master",
+      "head": "845f8d615d0068764c5533f2ace84b940a78ed01",
+      "dirty": 0
+    },
+    {
+      "id": "reportkit",
+      "branch": "master",
+      "head": "95062b2f87bb00c49204ae74a5c053334ac2a4ce",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "2F2410A59683513CDB116C5D63ACB25423211C6E024259797FE2AE9D44BBD9CD",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}
