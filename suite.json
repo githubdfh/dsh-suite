@@ -1,0 +1,38 @@
+{
+  "name": "dsh-suite",
+  "description": "Monorepo for the machine-local DSH adaptation layer: launcher + auto-update pipeline, plus the suite tooling.",
+  "consolidatedRoot": "%DSH_WORKSPACE%/dsh",
+  "monorepo": true,
+  "layoutNote": "The launcher lives inside this repo and deploys through directory junctions so the scheduled task, desktop shortcuts and log defaults keep working. component.path is the in-repo canonical path; accessPath is the stable junction path used by external consumers.",
+  "junctions": {
+    "%DSH_WORKSPACE%/其他/dsh-suite": "%DSH_WORKSPACE%/dsh/dsh-suite",
+    "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher",
+    "%DSH_WORKSPACE%/dsh/launcher": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher"
+  },
+  "relocationCompleted": "2026-12-16: launcher merged into the dsh-suite monorepo. Old physical paths now junction into dsh-suite/launcher. 2026-12-14: all repos moved under %DSH_WORKSPACE%/dsh.",
+  "dshRoot": "%USERPROFILE%/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh",
+  "profileDir": "%USERPROFILE%/.dsh/profiles/web",
+  "dailyScheduleId": "schedule-bbcfce55-87bf-455c-a16d-d15cf1e6bf11",
+  "scheduleStore": "%USERPROFILE%/.dsh/storages/schedule.json",
+  "stateFile": "%DSH_WORKSPACE%/其他/.plugin-compat-check/state.json",
+  "scheduledTaskName": "DSH Harness Auto Update",
+  "components": [
+    {
+      "id": "launcher",
+      "path": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher",
+      "accessPath": "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher (junction)",
+      "inMonorepo": true,
+      "repo": "self",
+      "remote": null,
+      "role": "Desktop launcher (hidden Edge app window), auto-update pipeline (channel/gate/UI patch/plugin updates), compatibility self-check",
+      "deploy": "Lives in this repo at launcher/; %LOCALAPPDATA%\\DSH Win Quick Launcher and the old %DSH_WORKSPACE%\\dsh\\launcher path are junctions to it (scheduled task, shortcuts, log defaults). Desktop shortcuts must target wscript.exe with start-web.vbs as argument (direct .vbs targets trigger a security prompt); icon: assets/dsh-whale.ico."
+    }
+  ],
+  "couplings": [
+    "compat-gate.ps1 -ProfileDir default -> profileDir",
+    "check-engines.mjs semver import -> dshRoot/node_modules/semver",
+    "profile package.json link: specs -> component paths",
+    "scheduled task -> %LOCALAPPDATA%/DSH Win Quick Launcher/update-dsh.vbs -> launcher/update-dsh.ps1 (dsh-suite monorepo)",
+    "daily schedule (dailyScheduleId) reads update-blocked.json / state.json and drives the assess-fix-clear loop"
+  ]
+}

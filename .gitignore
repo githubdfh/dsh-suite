@@ -1,0 +1,9 @@
+# 运行期产物不入库（决策文件/日志在组件目录里已各自忽略）
+*.log
+*.tmp
+# 编辑器/系统噪音
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+machine-state/
