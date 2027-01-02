@@ -1,0 +1,17 @@
+{
+  "takenAt": "2027-01-02 10:59:17",
+  "label": "DSH 0.4.1-alpha.2 verified active; dsh-suite core components and installed plugins",
+  "dshVersion": "0.4.1-alpha.2",
+  "compactionStamp": "0.4.1-alpha.2",
+  "monorepoHead": "0b0e18649edf20ffacd8ddaa3816a7176d9a78af",
+  "components": [
+    {
+      "id": "dsh-suite",
+      "branch": "master",
+      "head": "0b0e18649edf20ffacd8ddaa3816a7176d9a78af",
+      "dirty": 0
+    }
+  ],
+  "policyHash": "61323A520F6E996B3EDD1AD5DD9D89CB273638B70F7BE73ED3B1120F98589DCB",
+  "taskXmlHash": "10A0C8690B9AC1A130545D921D2E676B93F2AFA553C7CB66ED494CEC042D8885"
+}

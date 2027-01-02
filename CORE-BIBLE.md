@@ -45,7 +45,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：显式登记 `dsh-live-compact`、`dsh-cost-meter`、`dshmarket` 为 `block`；其他非官方插件走 `default:block`。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
-- 最新已知良好快照：`snapshots/20270102-104535-0.4.1-alpha.2.json`（本仓库组件与当前已装非官方插件的重启验证记录）。
+- 最新已知良好快照：`snapshots/20270102-105917-0.4.1-alpha.2.json`（仅记录 dsh-suite 自身组件；外部独立插件不再纳入本仓库快照或登记）。
 - 第三方插件现状（2027-01-02 重启验证）：dsh-cost-meter **1.9.156**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.4.4**（作者官方 npm 全局包 + web/headless 官方镜像 tarball 三处一致；更新器通过 `globalNpm:true` 纳入全局副本，并按 desktop/headless/web 覆盖所有 profile；`compaction-spine` 已 active）；dshmarket **1.89.4**（已启用、active；策略 `block`；只改依赖版本，不改启用状态）。
 - 插件版本：compaction 源码 **1.1.2**（当前 profile 未安装；生成器已改为动态发现 preset，适配 alpha.2 移除 `preset-cordis`）。
 
