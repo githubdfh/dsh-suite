@@ -47,13 +47,6 @@
 | **dsh-suite（monorepo 根）** | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite`（junction） | GitHub（private） |
 | launcher | `%DSH_WORKSPACE%\dsh\dsh-suite\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher`、`%DSH_WORKSPACE%\dsh\launcher`（junction） | 同 dsh-suite |
 | compaction | `%DSH_WORKSPACE%\dsh\dsh-suite\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom`、`%DSH_WORKSPACE%\dsh\dsh-compaction-custom`（junction） | 同 dsh-suite |
-| peak-valley（相关） | `%DSH_WORKSPACE%\dsh\dsh-peak-valley` | `%DSH_WORKSPACE%\其他\dsh-peak-valley`（junction） | GitHub |
-| reportkit（相关） | `%DSH_WORKSPACE%\dsh\reportkit` | `%DSH_WORKSPACE%\其他\reportkit`（junction） | 无 |
-
-选 `%DSH_WORKSPACE%\dsh` 而不是别处：reportkit 的 verify/sync 脚本按
-“上两级目录 = 工作区”找 `.venv` 与 `_preview`（`%DSH_WORKSPACE%`），这个
-深度正好保持不变，脚本零改动（已实测 17/17 通过）。
-
 **launcher 迁移已完成**（2026-12-14）：运行中的 launcher.cjs 曾把安装目录钉为
 CWD，关窗触发的自动迁移（`scripts/relocate-launcher.ps1` + 更新器
 `relocate.pending` 标志）完成了文件搬运，旧目录残留一个日志文件；随后手动
@@ -66,7 +59,6 @@ CWD，关窗触发的自动迁移（`scripts/relocate-launcher.ps1` + 更新器
 `%DSH_FINANCE%\dsh-compaction-custom` 改指 `dsh-suite\dsh-compaction-custom`；
 旧的 `%DSH_WORKSPACE%\dsh\launcher` 与 `...\dsh-compaction-custom` 也留 junction。
 旧的 `launcher` / `compaction` 独立工作副本已删除（历史已在 monorepo 中）。
-现在同根下：`dsh-suite`（含 launcher + compaction）、`dsh-peak-valley`、`reportkit`。
 旧的 `%DSH_WORKSPACE%\dsh\launcher` 在窗口关闭前曾被运行中的 launcher.cjs 占着（CWD 锁）；2026-12-16 收尾完成后该路径已是指向本仓库 `launcher/` 的 junction（一次性清理代码随后移除）。
 
 **快捷方式约定**：桌面快捷方式必须以 `wscript.exe` 为目标、`start-web.vbs`
@@ -101,7 +93,7 @@ launcher 目录内的 `start-web - 快捷方式.lnk`。
 UI 补丁 exit 2、生成器抛错、闸门评估器 exit 2 → 更新延后或补丁缺失，
 日志 WARN + 自检 FAIL + 每日报告三处都会暴露；按启动器指南 §6.3/§6.4 适配。
 
-## 5. Git 方案：monorepo 核心 + 外部 related 仓库
+## 5. Git 方案：monorepo 核心
 
 **2026-12-16 迁移**：`dsh-suite` 成为核心 monorepo，`launcher/` 与
 `dsh-compaction-custom/` 用 `git subtree add --prefix=... <旧仓库> master` 并入
@@ -116,9 +108,6 @@ UI 补丁 exit 2、生成器抛错、闸门评估器 exit 2 → 更新延后或�
   只需 `git checkout <commit>`；
 - 规模小（合计 14 个原提交 / 0.2MB 左右）、单机单人单部署目标——独立历史的收益
   抵不上这些摩擦。
-
-**边界**：`peak-valley`（有公开 GitHub 仓库）与 `reportkit`（独立 Python 产品）
-**不在 monorepo 里**。`suite.json` 的 `related` 组件照旧登记，每日兼容检查照旧覆盖。
 
 **部署路径不变**：`%LOCALAPPDATA%\DSH Win Quick Launcher` 与
 `%DSH_FINANCE%\dsh-compaction-custom` 都是指向仓库子目录的 junction

@@ -18,7 +18,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 本仓库 `dsh-suite` 是**核心 monorepo**：`launcher/` 与 `dsh-compaction-custom/`
 于 2026-12-16 以 git subtree 并入（原历史作为 merge 第二父保留）；
 另管登记（`suite.json`）、机器状态导出（`machine-state/`）、跨组件脚本（`scripts/`）、
-已知良好组合快照（`snapshots/`）。`peak-valley`、`reportkit` 仍是外部 related 仓库。
+已知良好组合快照（`snapshots/`）。
 
 ## 2. 位置（2026-12-16：monorepo 核心 + junction 部署路径）
 
@@ -29,10 +29,6 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 | dsh-suite（monorepo 根） | `%DSH_WORKSPACE%\dsh\dsh-suite` | `%DSH_WORKSPACE%\其他\dsh-suite` | 本地 + GitHub（private） |
 | launcher | `%DSH_WORKSPACE%\dsh\dsh-suite\launcher` | `%LOCALAPPDATA%\DSH Win Quick Launcher`、`%DSH_WORKSPACE%\dsh\launcher` | 同 dsh-suite（subtree 保留历史） |
 | compaction | `%DSH_WORKSPACE%\dsh\dsh-suite\dsh-compaction-custom` | `%DSH_FINANCE%\dsh-compaction-custom`、`%DSH_WORKSPACE%\dsh\dsh-compaction-custom` | 同 dsh-suite（subtree 保留历史） |
-| peak-valley | `%DSH_WORKSPACE%\dsh\dsh-peak-valley` | `%DSH_WORKSPACE%\其他\dsh-peak-valley` | 本地 + GitHub |
-| reportkit | `%DSH_WORKSPACE%\dsh\reportkit` | `%DSH_WORKSPACE%\其他\reportkit` | 本地 |
-
-**为什么是 `work\dsh`**：reportkit 的脚本按「上两级 = 工作区」找 `.venv`（`%DSH_WORKSPACE%\.venv`）与 `_preview`，这个深度必须保住。
 **为何全部靠 junction**：计划任务、桌面快捷方式、profile `link:`、日志路径都钉着旧路径；junction 让它们零改动。
 
 **铁律**：物理文件只在 D 盘根下改；旧路径是指针，**别删除/替换 junction**。备份以新根为准（junction 对备份/同步工具不透明）。
@@ -48,10 +44,10 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
   投递到本会话 `<this-session>`；prompt 的**活体**在 DSH schedule 存储，
   `docs/daily-task-prompt.md` 只是参考副本（改 prompt 用 `schedule_edit`，改完重新 export）。
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
-- 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter`、`dshmarket` 均为 `block`。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
-- 最新已知良好快照：`snapshots/20270102-104535-0.4.1-alpha.2.json`（DSH 0.4.1-alpha.2 + peak-valley 1.2.7 + reportkit 0.10.0 + dsh-cost-meter 1.9.156 + dsh-live-compact 1.4.4 active + dshmarket 1.89.4 enabled；重启后验证）。
+- 闸门策略 `compat-policy.json`：显式登记 `dsh-live-compact`、`dsh-cost-meter`、`dshmarket` 为 `block`；其他非官方插件走 `default:block`。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
+- 最新已知良好快照：`snapshots/20270102-104535-0.4.1-alpha.2.json`（本仓库组件与当前已装非官方插件的重启验证记录）。
 - 第三方插件现状（2027-01-02 重启验证）：dsh-cost-meter **1.9.156**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.4.4**（作者官方 npm 全局包 + web/headless 官方镜像 tarball 三处一致；更新器通过 `globalNpm:true` 纳入全局副本，并按 desktop/headless/web 覆盖所有 profile；`compaction-spine` 已 active）；dshmarket **1.89.4**（已启用、active；策略 `block`；只改依赖版本，不改启用状态）。
-- 插件版本：peak-valley **1.2.7**（`std:timer` 修复）、reportkit **0.10.0**（外部更新，契约测试 19/19）、compaction 源码 **1.1.2**（当前 profile 未安装；生成器已改为动态发现 preset，适配 alpha.2 移除 `preset-cordis`）。
+- 插件版本：compaction 源码 **1.1.2**（当前 profile 未安装；生成器已改为动态发现 preset，适配 alpha.2 移除 `preset-cordis`）。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）
 
@@ -130,14 +126,13 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 
 - [ ] 更新日志 / 闸门 / 每日报告确认已装版本；`verify-launcher.ps1` PASS=32/WARN=0/FAIL=0（含动态版本解析、compaction freshness/coverage/structure、gate dry-run、UI 锚点；离线时 release selection 会 WARN）。
 - [ ] 所有非官方 bundle 无 `error`、fiberPhase active（`plugin_manager list_bundles/list_plugins`）。
-- [ ] `snapshot.ps1` 记录组合 → `export-machine-state.ps1` → 三个相关仓库 commit（peak-valley 还要 push）。
+- [ ] `snapshot.ps1` 记录组合 → `export-machine-state.ps1` → 本仓库及本次涉及的独立仓库 commit（如有）。
 - [ ] 更新 `suite.json` 的 `dshRoot`/版本相关登记（如需要）、`state.json` 回写。
 
 ## 9. 坑与教训（本会话踩过的）
 
 - **引擎是 PowerShell 7（pwsh）**：DSH 自己的工具是 pwsh 7；更新链路现在也统一走 pwsh 7——`update-dsh.vbs` 用 `%ProgramFiles%\PowerShell\7\pwsh.exe` 启动 `update-dsh.ps1`，子脚本用 `$PSHOME\pwsh.exe`（`update-dsh.ps1` 的 `$script:ChildShell`），`verify-launcher.ps1` 按自身引擎选子 shell。日志 `engine: PowerShell 7.x (Core)` 可确认。脚本仍保留 5.1 兼容回退（无 pwsh 时 vbs 退回 powershell.exe）。
 - **PS 5.1 旧坑（仅回退路径可能遇到）**：`$PSScriptRoot` 在 param 默认值里为空 → 在脚本体里用 `$MyInvocation`/`$scriptDir` 解析；`$ErrorActionPreference='Stop'` 下原生命令 stderr 会提前终止（用 `Invoke-NativeCapture`）；`Get-Content -Raw` 默认 ANSI 解码无 BOM UTF-8（读 JSON 加 `-Encoding UTF8`；pwsh 7 默认 UTF-8 无此问题）。
-- **编码**：reportkit 的 `verify.ps1` 是 UTF-8 无 BOM 带中文 → 必须用 `pwsh`（PowerShell 7）跑，`powershell` 5.1 会报 `missing the terminator`。
 - **launcher 目录被锁**：运行中的 `launcher.cjs` 把目录钉为 CWD，Windows 阻止删除/改名 → 迁移需等其退出（关窗钩子/手动）；`relocate.pending` + 更新器是自动完成机制。
 - **junction 链**：profile 的 `node_modules\@local\*` 也是 junction，指向旧路径 → 旧路径 junction → 新根（链式解析正常）。
 - **verify-launcher 曾硬编码旧 UI 锚点**（`rightbar:null`）导致误报 FAIL → 已改；锚点同时写在两处，见铁律 4。
@@ -151,7 +146,7 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 - **`relocate.pending` 旧标志**已在迁移完成后删除；`relocation.log` 可留作历史。
 - **dshmarket**：2026-12-28 实际已启用并 active，闸门策略已改为 `block`。启用状态由用户控制，任何更新器都不得自动切换 `dsh.profile.bundles`。
 - **重建 DSH 安装包内的文件**（UI 补丁）在下次升级后被覆盖，由更新器自动重打，无需手工。
-- **闸门 clear ≠ 运行时 active**：2026-12-27 的 alpha.2 升级中，peak-valley 1.2.6 声明范围通过闸门，却因 timer 服务键在 alpha.2 从 `timer` 改为 `std:timer` 而 `fiberPhase=pending`。日报必须读 `plugin_manager list_plugins` 的实际 fiber，不能只看闸门/启动器自检。修复版 1.2.7 的来源见 peak-valley CHANGELOG。
+- **闸门 clear ≠ 运行时 active**：声明范围通过仍可能因运行时服务键变化而 `fiberPhase=pending`。日报必须读 `plugin_manager list_plugins` 的实际 fiber，不能只看闸门/启动器自检。
 - **插件计划必须真的传给闸门**：2027-01-01 修复 `update-dsh.ps1` 的预检计划变量作用域。`Sync-CompactionPreset` 内的 `$node` 是函数局部变量；顶层预检改用更早解析好的 `$nodeCommand`，缺失 planner/policy 时会写 WARN。回归测试为 `update-dsh-preplan.test.mjs`。手动带计划通过不等于真实更新器传了计划，必须看 `update.log` 的 `plugin update preplan:` 与闸门 AUTO-READY 行。
 - **dsh-live-compact 发布快于 npm**：npm latest 停在 1.3.0，官方 GitHub release/镜像已到 1.3.2。不能再拿 npm latest 当它的新版判断；`plugin-update-policy.json` 用 `github-release` 对象取稳定 tag、核对镜像 `.tgz` 的 `.sha256` 与包内 manifest 后再更新。校验和与包同域，能防损坏/错包，不是独立供应链签名。
 
@@ -176,9 +171,6 @@ powershell -ExecutionPolicy Bypass -File "%USERPROFILE%\AppData\Local\DSH Win Qu
 2. **启动器开发会话** `<launcher-dev-session>`（2026-11-14 起）：launcher.cjs、update-dsh.ps1、
    计划任务（登录+1min / 每天 10:00）、关窗触发更新、`update-dsh.vbs` 通道开关、UI 补丁、启动器自检脚本的原始设计。
 3. **各组件仓库文档**：`launcher\MAINTAINER-GUIDE.md`（最新操作手册）、`docs\ARCHITECTURE.md`、`dsh-compaction-custom\README.md`。
-4. **peak-valley 开发会话** `<peak-valley-dev-session>` 与 **reportkit 开发会话** `<reportkit-dev-session>`
-   （细节见各自 CORE-BIBLE 的「历史与来源」节）。
-
 **会话不在本店时**：DSH 会话日志在 `~\.dsh\sessions\<cwd-encoded>\session-<id>\session.v4.jsonl.zstd`（zstd 压缩的 JSONL，
 本机 Node 24 可用 `zlib.zstdDecompressSync` 解压后用文本检索）；标题/开头在首行 user 消息里。
 用户说的「对应项目的窗口」就是这些开发会话。**改圣经前先回查对应会话**，不要只凭 repo 文档或印象。

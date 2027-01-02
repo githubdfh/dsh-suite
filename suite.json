@@ -1,14 +1,12 @@
 {
   "name": "dsh-suite",
-  "description": "Monorepo for the machine-local DSH adaptation layer: launcher + auto-update pipeline + compaction backend, plus the suite tooling. launcher/ and dsh-compaction-custom/ live in this repo (merged with git subtree, history preserved); related plugins (peak-valley, reportkit) stay in their own repos and are only tracked here.",
+  "description": "Monorepo for the machine-local DSH adaptation layer: launcher + auto-update pipeline + compaction backend, plus the suite tooling. launcher/ and dsh-compaction-custom/ live in this repo (merged with git subtree, history preserved).",
   "consolidatedRoot": "%DSH_WORKSPACE%/dsh",
   "monorepo": true,
   "layoutNote": "Core components live inside this repo: launcher/ and dsh-compaction-custom/. Deploy paths are directory junctions into those subdirectories so the scheduled task, desktop shortcuts, profile link: specs, and log defaults keep working. component.path is the in-repo canonical path; accessPath is the stable junction path used by external consumers.",
   "junctions": {
     "%DSH_FINANCE%/dsh-compaction-custom": "%DSH_WORKSPACE%/dsh/dsh-suite/dsh-compaction-custom",
     "%DSH_WORKSPACE%/dsh/dsh-compaction-custom": "%DSH_WORKSPACE%/dsh/dsh-suite/dsh-compaction-custom",
-    "%DSH_WORKSPACE%/其他/dsh-peak-valley": "%DSH_WORKSPACE%/dsh/dsh-peak-valley",
-    "%DSH_WORKSPACE%/其他/reportkit": "%DSH_WORKSPACE%/dsh/reportkit",
     "%DSH_WORKSPACE%/其他/dsh-suite": "%DSH_WORKSPACE%/dsh/dsh-suite",
     "%USERPROFILE%/AppData/Local/DSH Win Quick Launcher": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher",
     "%DSH_WORKSPACE%/dsh/launcher": "%DSH_WORKSPACE%/dsh/dsh-suite/launcher"
@@ -40,26 +38,6 @@
       "remote": null,
       "role": "Checkpoint compaction backend (summarize override) + generated preset patch + generator/checker",
       "deploy": "Lives in this repo at dsh-compaction-custom/; profile link: dependency still points at %DSH_FINANCE%\\dsh-compaction-custom (junction). cordis.patch.yml is generated against the installed DSH presets"
-    },
-    {
-      "id": "peak-valley",
-      "path": "%DSH_WORKSPACE%/dsh/dsh-peak-valley",
-      "accessPath": "%DSH_WORKSPACE%/其他/dsh-peak-valley (junction)",
-      "repo": "self",
-      "remote": "https://github.com/githubdfh/dsh-peak-valley.git",
-      "related": true,
-      "role": "Sidebar Peak/Valley pricing indicator (covered by the daily compat check)",
-      "deploy": "profile link: dependency"
-    },
-    {
-      "id": "reportkit",
-      "path": "%DSH_WORKSPACE%/dsh/reportkit",
-      "accessPath": "%DSH_WORKSPACE%/其他/reportkit (junction)",
-      "repo": "self",
-      "remote": null,
-      "related": true,
-      "role": "Report CLI (Python) + DSH tool plugin (covered by the daily compat check)",
-      "deploy": "profile link: dependency on the dsh-plugin subdirectory"
     }
   ],
   "couplings": [
