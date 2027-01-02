@@ -260,6 +260,47 @@ function Update-RegistryPlugins {
     if ($pluginResult.ExitCode -ne 0) { Write-Log "plugin update step exited $($pluginResult.ExitCode)" 'WARN' }
 }
 
+function Update-GlobalRegistryPlugins {
+    param(
+        [string]$DshVersion,
+        [switch]$ReportOnly
+    )
+    $globalUpdater = Join-Path $PSScriptRoot 'update-global-plugins.ps1'
+    if (-not (Test-Path -LiteralPath $globalUpdater)) { return }
+    $globalArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $globalUpdater, '-DshVersion', $DshVersion)
+    if ($ReportOnly) { $globalArgs += '-ReportOnly' }
+    $globalResult = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList $globalArgs
+    foreach ($line in @($globalResult.Lines)) {
+        if ("$line".Trim()) { Write-Log "global plugin update: $line" }
+    }
+    if ($globalResult.ExitCode -ne 0) { Write-Log "global plugin update step exited $($globalResult.ExitCode)" 'WARN' }
+}
+
+function Get-UpdateProfileDirs {
+    $root = Join-Path $env:USERPROFILE '.dsh\profiles'
+    if (-not (Test-Path -LiteralPath $root)) { return @() }
+    $dirs = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'package.json') } |
+        Sort-Object Name | ForEach-Object { $_.FullName })
+    $web = Join-Path $root 'web'
+    # Update auxiliary profiles first; web remains last so the primary runtime
+    # still gets its own independent plan even if another profile reports WARN.
+    return @((@($dirs | Where-Object { $_ -ne $web }) + @($web | Where-Object { $dirs -contains $_ })))
+}
+
+function Update-AllProfilePlugins {
+    param(
+        [string]$DshVersion,
+        [switch]$ReportOnly
+    )
+    Update-GlobalRegistryPlugins -DshVersion $DshVersion -ReportOnly:$ReportOnly
+    foreach ($dir in @(Get-UpdateProfileDirs)) {
+        $name = Split-Path -Leaf $dir
+        Write-Log "plugin update profile: $name"
+        Update-RegistryPlugins -DshVersion $DshVersion -ProfileDir $dir -ReportOnly:$ReportOnly
+    }
+}
+
 $logDir = Split-Path -Parent $script:LogPath
 if ($logDir -and -not (Test-Path -LiteralPath $logDir)) {
     New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -373,7 +414,7 @@ try {
         # version changed but no update hook ran. CheckOnly only reports.
         Sync-CompactionPreset -InstalledVersion $current -DshRoot (Join-Path $npmRoot '@deepseek-ai\dsh') -ReportOnly:$CheckOnly
         if ($CheckOnly) {
-            Update-RegistryPlugins -DshVersion $current -ProfileDir $profileDir -ReportOnly
+            Update-AllProfilePlugins -DshVersion $current -ReportOnly
             exit 0
         }
     }
@@ -385,7 +426,7 @@ try {
             $gateDry = Invoke-NativeCapture -FilePath $script:ChildShell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $gateScript, '-TargetVersion', $latest, '-ReportOnly')
             foreach ($line in @($gateDry.Lines)) { if ("$line".Trim()) { Write-Log "compat gate (dry): $line" } }
         }
-        Update-RegistryPlugins -DshVersion $latest -ProfileDir $profileDir -ReportOnly
+        Update-AllProfilePlugins -DshVersion $latest -ReportOnly
         exit 3
     }
 
@@ -517,7 +558,7 @@ try {
     # on up-to-date checks, always with no DSH server running and while we hold
     # update.lock, so a launcher started meanwhile waits for it.
     $effectiveVersion = if ($dshUpdateAvailable) { (Get-Content -Raw -LiteralPath $packagePath | ConvertFrom-Json).version } else { $current }
-    Update-RegistryPlugins -DshVersion $effectiveVersion -ProfileDir $profileDir
+    Update-AllProfilePlugins -DshVersion $effectiveVersion
 
     exit 0
 } catch {

@@ -4,6 +4,7 @@
     "dshmarket": "auto",
     "dsh-live-compact": {
       "mode": "auto",
+      "globalNpm": true,
       "source": "github-release",
       "repository": "Tranquillitatis-Lab/dsh-live-compact",
       "artifactUrlTemplate": "https://download.merkyorlynn.com/downloads/plugins/dsh-live-compact-{version}.tgz",
@@ -19,6 +20,7 @@
     "active git/https/workspace dependencies need an explicit trusted source; they are reported but not updated until configured here",
     "object mode:auto + source:github-release = stable GitHub release list is the version source; artifact URL and .sha256 URLs come from this trusted policy, and the tarball's own package.json must match name/version before compatibility is checked; install the verified tarball URL",
     "dsh-live-compact is on the official mirror one release ahead of npm, so it uses github-release rather than npm @latest",
+    "globalNpm:true also tracks that package's explicitly installed global npm copy. DSH validates global copies during plugin installation, so this copy must stay on the same compatible official release even though it is not loaded by a profile",
     "for every source, the highest stable version newer than installed whose manifest accepts the target DSH version is selected; incompatible newer releases are skipped and reported",
     "the plugin's enabled/disabled state (dsh.profile.bundles) is never changed by the updater",
     "compatibility is evaluated with the DSH loader's own rules for the candidate version"

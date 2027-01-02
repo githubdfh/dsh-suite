@@ -9,7 +9,7 @@
 DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，由三部分与一个每日任务组成：
 
 - **launcher**：`wscript → launcher.cjs → dsh web :3081 → Edge 无地址栏窗口`；关窗停服并触发一次更新检查。
-- **update 管线**：`newest` 动态选版本（全 dist-tags 最高 semver）→ 兼容性闸门 → npm install 确切版本 → UI 锚点补丁 → compaction preset 补丁重建 → profile 插件更新（npm registry：dsh-cost-meter / dshmarket；GitHub release+镜像：dsh-live-compact）。
+- **update 管线**：`newest` 动态选版本（全 dist-tags 最高 semver）→ 兼容性闸门 → npm install 确切版本 → UI 锚点补丁 → compaction preset 补丁重建 → 插件更新：先更新 policy 中 `globalNpm:true` 的全局 npm 副本，再逐个更新所有 profile 的已启用非官方插件（web 最后；GitHub release+镜像：dsh-live-compact）。
 - **compaction（源码保留，当前 profile 未安装）**：分层检查点压缩后端（继承 `BasicCompactionEngine`，只覆写 `summarize()`）：模型按价值分级写交接，
   引擎再逐字附加「用户消息原文」与「已加载技能原文」两类台账；preset 值 `thresholdRatio 0.5` / `retainRatio 0.12`。
   2026-12-26 起实际 Web profile 改为安装第三方 `dsh-live-compact`（当时 1.3.1）；本仓库的生成补丁仍按程序维护，不能据此误认为它已加载。
@@ -50,7 +50,7 @@ DSH 的本机适配层，一条「自动更新 + 兼容性保障」流水线，�
 - 状态文件：`%DSH_WORKSPACE%\其他\.plugin-compat-check\state.json`（lastInstalledVersion / lastReportedVersion / lastCheckAt / channel / updaterLastRun）。
 - 闸门策略 `compat-policy.json`：已装的两个 `@local` 自制插件、`dsh-live-compact`、`dsh-cost-meter`、`dshmarket` 均为 `block`。`@local/dsh-compaction-custom` 已不在 profile，其旧策略项已移除。
 - 最新已知良好快照：`snapshots/20261228-215831-0.4.0-rc.1.json`（历史：DSH 0.4.0-rc.1 + peak-valley 1.2.7 + reportkit 0.8.4 + dsh-live-compact 1.3.3 + dsh-cost-meter 1.9.133 + dshmarket 1.89.1）。2027-01-01 的 alpha.2 组合尚待重启后完成运行时验证，暂不登记为新快照。
-- 第三方插件现状（2027-01-02 磁盘状态）：dsh-cost-meter **1.9.156**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.4.4**（作者官方 npm 全局包 + web/headless 官方镜像 tarball 三处一致；当前运行进程仍是升级前缓存，待重启后确认 active）；dshmarket **1.89.4**（已启用、active；策略 `block`；只改依赖版本，不改启用状态）。
+- 第三方插件现状（2027-01-02 磁盘状态）：dsh-cost-meter **1.9.156**（registry；`engines.dsh:"*"`；启用即自动发现）；dsh-live-compact **1.4.4**（作者官方 npm 全局包 + web/headless 官方镜像 tarball 三处一致；更新器现已通过 `globalNpm:true` 纳入全局副本，并按 desktop/headless/web 顺序覆盖所有 profile；当前运行进程待重启确认 active）；dshmarket **1.89.4**（已启用、active；策略 `block`；只改依赖版本，不改启用状态）。
 - 插件版本：peak-valley **1.2.7**（`std:timer` 修复）、reportkit **0.10.0**（外部更新，契约测试 19/19）、compaction 源码 **1.1.2**（当前 profile 未安装；生成器已改为动态发现 preset，适配 alpha.2 移除 `preset-cordis`）。
 
 ## 4. 更新流水线（`launcher\update-dsh.ps1`）

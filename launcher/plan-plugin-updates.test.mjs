@@ -231,6 +231,23 @@ try {
   check('untrusted URL plugin requires trusted source policy', byName['url-active']?.reason === 'source-policy-required', JSON.stringify(byName['url-active']))
   check('local plugin is left to its source repository', byName['local-active']?.reason === 'local-source', JSON.stringify(byName['local-active']))
   check('planner marks automatically discovered entries', plan.autoDiscovered === 6, String(plan.autoDiscovered))
+
+  const globalRoot = join(root, 'npm-global')
+  mkdirSync(join(globalRoot, 'dsh-live-compact'), { recursive: true })
+  writeFileSync(join(globalRoot, 'dsh-live-compact', 'package.json'), JSON.stringify({ name: 'dsh-live-compact', version: '1.3.1' }))
+  const globalPolicy = {
+    plugins: {
+      'dsh-live-compact': { ...policy('good').plugins['dsh-live-compact'], globalNpm: true },
+    },
+  }
+  result = await runPlanner('--global-npm', globalPolicy, { DSH_PLUGIN_GLOBAL_ROOT: globalRoot })
+  check('global planner exits 0', result.code === 0, result.stderr.trim())
+  plan = JSON.parse(result.stdout)
+  entry = plan.plugins[0]
+  check('global policy opts the installed global copy into planning', plan.profile === 'global-npm' && entry?.name === 'dsh-live-compact' && entry.installed === '1.3.1' && entry.status === 'available' && entry.installSpec === `${base}/good-1.3.2.tgz`, JSON.stringify(entry))
+  result = await runPlanner('--global-npm', policy('good'), { DSH_PLUGIN_GLOBAL_ROOT: globalRoot })
+  plan = JSON.parse(result.stdout)
+  check('global copy is ignored unless policy explicitly enables globalNpm', Array.isArray(plan.plugins) && plan.plugins.length === 0, JSON.stringify(plan))
 } finally {
   server.close()
   rmSync(root, { recursive: true, force: true })

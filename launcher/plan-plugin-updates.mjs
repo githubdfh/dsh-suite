@@ -16,7 +16,7 @@
  * but never updated. Read-only (apart from network fetches): prints one JSON
  * object.
  *
- * Usage: node plan-plugin-updates.mjs <profileDir> <dshVersion> <policyFile> [dshRoot]
+ * Usage: node plan-plugin-updates.mjs <profileDir|--global-npm> <dshVersion> <policyFile> [dshRoot]
  *
  * The compatibility predicate mirrors @deepseek-ai/dsh-app-boot
  * `unmetRequirements`: engines.dsh alone decides when present; otherwise every
@@ -53,9 +53,29 @@ try {
 }
 
 let policy, profilePkg
+const GLOBAL_NPM = PROFILE === '--global-npm'
+const GLOBAL_ROOT = process.env.DSH_PLUGIN_GLOBAL_ROOT || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'npm', 'node_modules')
 try {
   policy = JSON.parse(readFileSync(POLICY, 'utf8'))
-  profilePkg = JSON.parse(readFileSync(join(PROFILE, 'package.json'), 'utf8'))
+  if (GLOBAL_NPM) {
+    // Global npm copies are not profiles, but DSH validates them during
+    // plugin installation. Treat each policy entry explicitly marked
+    // globalNpm:true as an active single-package profile so the same candidate
+    // selection and compatibility rules apply.
+    const dependencies = {}
+    const bundles = []
+    for (const [name, raw] of Object.entries(policy.plugins ?? {})) {
+      if (!raw || typeof raw !== 'object' || raw.globalNpm !== true) continue
+      const manifest = join(GLOBAL_ROOT, name, 'package.json')
+      if (!existsSync(manifest)) continue
+      const installed = JSON.parse(readFileSync(manifest, 'utf8')).version
+      dependencies[name] = `^${installed}`
+      bundles.push(name)
+    }
+    profilePkg = { private: true, dependencies, dsh: { profile: { bundles } } }
+  } else {
+    profilePkg = JSON.parse(readFileSync(join(PROFILE, 'package.json'), 'utf8'))
+  }
 } catch (error) {
   out({ error: `cannot read policy/profile: ${error.message}` })
   process.exit(2)
@@ -318,7 +338,8 @@ function registryPlan(name, installed, semver) {
 const entries = []
 const bundles = profilePkg.dsh?.profile?.bundles
 const hasBundleList = Array.isArray(bundles)
-const names = new Set([...Object.keys(profilePkg.dependencies ?? {}), ...Object.keys(policy.plugins ?? {})])
+const policyNames = Object.keys(policy.plugins ?? {}).filter(name => !GLOBAL_NPM || policy.plugins[name]?.globalNpm === true)
+const names = new Set([...Object.keys(profilePkg.dependencies ?? {}), ...policyNames])
 for (const name of [...names].sort()) {
   if (name.startsWith('@deepseek-ai/')) continue
   const spec = profilePkg.dependencies?.[name]
@@ -341,7 +362,7 @@ for (const name of [...names].sort()) {
     continue
   }
 
-  const manifestPath = join(PROFILE, 'node_modules', name, 'package.json')
+  const manifestPath = GLOBAL_NPM ? join(GLOBAL_ROOT, name, 'package.json') : join(PROFILE, 'node_modules', name, 'package.json')
   let installed = null
   try { installed = JSON.parse(readFileSync(manifestPath, 'utf8')).version ?? null } catch { installed = null }
   const registrySpec = typeof spec === 'string' && !/^(link:|file:|git|github:|https?:|workspace:|npm:)/i.test(spec) && Boolean(semver.validRange(spec))
@@ -387,4 +408,4 @@ for (const name of [...names].sort()) {
   entries.push({ ...registryPlan(name, installed, semver), active: true, discovered })
 }
 
-out({ profile: PROFILE, dshVersion: DSH_VERSION, autoDiscovered: entries.filter(entry => entry.discovered).length, plugins: entries })
+out({ profile: GLOBAL_NPM ? 'global-npm' : PROFILE, dshVersion: DSH_VERSION, autoDiscovered: entries.filter(entry => entry.discovered).length, plugins: entries })
